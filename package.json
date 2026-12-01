@@ -1,0 +1,24 @@
+{
+  "name": "et-si",
+  "private": true,
+  "version": "0.1.0",
+  "description": "« Et si ? » — jumeau numérique générique à futurs parallèles (Nuit de l'Info 2026, défi Ctrl+Alt+Lab)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:lib": "tsc --noEmit && vite build --mode lib",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0",
+    "typescript": "5.8.3",
+    "vite": "6.3.5",
+    "vitest": "3.2.4"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}

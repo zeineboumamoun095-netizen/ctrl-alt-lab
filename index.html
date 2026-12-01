@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Et si ? · Jumeau numérique</title>
+    <meta name="description" content="Jumeau numérique d'un objet connecté imaginaire : perturbez son environnement et comparez deux décisions avant de les prendre. Données simulées." />
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        padding: 24px 16px 40px;
+        background: #070a0e;
+        color: #e6edf5;
+        font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+      }
+      @media (prefers-color-scheme: light) {
+        body { background: #e9edf2; color: #111821; }
+      }
+      main { max-width: 1320px; margin: 0 auto; }
+      .intro { margin: 0 0 16px; max-width: 760px; }
+      .intro h1 { margin: 0 0 4px; font-size: 22px; }
+      .intro p { margin: 0; opacity: .75; font-size: 14.5px; }
+      @media (max-width: 520px) { body { padding: 12px 8px 24px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <!-- Cette page simule le site du sujet national : le jumeau s'y intègre avec une seule balise. -->
+      <div class="intro">
+        <h1>Défi Ctrl+Alt+Lab · objet connecté imaginaire</h1>
+        <p>Toutes les données de cette page sont simulées. Perturbe l’environnement de l’objet, puis compare deux décisions avant de choisir.</p>
+      </div>
+      <et-si-twin></et-si-twin>
+    </main>
+    <script type="module" src="/src/index.ts"></script>
+  </body>
+</html>

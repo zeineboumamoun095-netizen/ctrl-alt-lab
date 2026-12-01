@@ -1,0 +1,22 @@
+export function fmtDuration(s: number | null): string {
+  if (s === null) return 'jamais';
+  const r = Math.round(s);
+  if (r < 60) return `${r} s`;
+  const m = Math.round(r / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  return mm ? `${h} h ${String(mm).padStart(2, '0')}` : `${h} h`;
+}
+
+export function fmtClock(t: number): string {
+  const s = Math.floor(t);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  return `T+${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+export function fmtNumber(v: number, decimals = 0): string {
+  return v.toLocaleString('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
