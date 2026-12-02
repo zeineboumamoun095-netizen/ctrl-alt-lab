@@ -381,6 +381,56 @@ details.raw pre {
 .fork-actions .primary.pa { background: var(--twin-future-a); }
 .fork-actions .primary.pb { background: var(--twin-future-b); }
 
+/* Bifurcation : la ligne du présent se divise en deux futurs, puis les panneaux en sortent. */
+.split {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden;
+  animation: splitout .45s ease-in 1.05s forwards;
+}
+.split svg { position: absolute; left: 0; top: 18%; width: 100%; height: 64%; overflow: visible; }
+.split path {
+  fill: none; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+}
+.split .trunk {
+  stroke: var(--twin-ink); filter: drop-shadow(0 0 6px var(--twin-accent));
+  animation: draw .38s cubic-bezier(.4, 0, .2, 1) forwards;
+}
+.split .br { animation: draw .55s cubic-bezier(.2, .7, .2, 1) .36s forwards; }
+.split .ba { stroke: var(--twin-future-a); filter: drop-shadow(0 0 8px var(--twin-future-a)); }
+.split .bb { stroke: var(--twin-future-b); filter: drop-shadow(0 0 8px var(--twin-future-b)); }
+.split .node {
+  position: absolute; left: 42.5%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: var(--twin-ink); box-shadow: 0 0 0 0 var(--twin-accent); opacity: 0; transform: scale(0);
+  animation: node .7s cubic-bezier(.2, 1.4, .4, 1) .32s forwards;
+}
+.split .lbl {
+  position: absolute; right: 4%; font: 800 28px var(--twin-mono); opacity: 0; transform: translateX(-14px);
+  animation: lbl .4s ease-out .8s forwards;
+}
+.split .la { top: calc(18% + 64% * .225 - 40px); color: var(--twin-future-a); }
+.split .lb { top: calc(18% + 64% * .775 + 6px); color: var(--twin-future-b); }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes node {
+  0% { opacity: 1; transform: scale(0); }
+  45% { opacity: 1; transform: scale(1.5); box-shadow: 0 0 0 0 var(--twin-accent); }
+  100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 26px transparent; }
+}
+@keyframes lbl { to { opacity: 1; transform: none; } }
+@keyframes splitout { to { opacity: 0; visibility: hidden; } }
+
+.split ~ .fork-head { animation: emerge .45s ease-out .95s both; }
+.split ~ .futures .future { animation: emerge-a .6s cubic-bezier(.2, .8, .2, 1) 1s both; }
+.split ~ .futures .future.fb { animation-name: emerge-b; animation-delay: 1.08s; }
+.split ~ .kpis, .split ~ .fork-foot, .split ~ .fork-actions { animation: emerge .5s ease-out 1.5s both; }
+@keyframes emerge { from { opacity: 0; transform: translateY(8px); } }
+@keyframes emerge-a {
+  from { opacity: 0; transform: translateY(-26px) scale(.96); clip-path: inset(0 0 100% 0 round var(--twin-radius)); }
+  to { clip-path: inset(0 0 0 0 round var(--twin-radius)); }
+}
+@keyframes emerge-b {
+  from { opacity: 0; transform: translateY(26px) scale(.96); clip-path: inset(100% 0 0 0 round var(--twin-radius)); }
+  to { clip-path: inset(0 0 0 0 round var(--twin-radius)); }
+}
+
 /* ---------- Responsive ---------- */
 @container (max-width: 1100px) {
   .head { flex-wrap: wrap; }

@@ -733,14 +733,26 @@ export class EtSiTwin extends HTMLElement {
         const best = betterOf(k, va, vb);
         const cell = (v: number | null, side: 'a' | 'b') =>
           `<td class="v${best === side ? ' best' : ''}">${fmtKpi(k.id, v)}${best === side ? '<span class="sr"> (meilleur sur ce critère)</span>' : ''}</td>`;
-        return `<tr class="reveal" style="animation-delay:${this.reduced ? 0 : 1.2 + i * 0.08}s"><th scope="row">${esc(k.label)}</th>${cell(va, 'a')}${cell(vb, 'b')}</tr>`;
+        return `<tr class="reveal" style="animation-delay:${this.reduced ? 0 : 1.7 + i * 0.09}s"><th scope="row">${esc(k.label)}</th>${cell(va, 'a')}${cell(vb, 'b')}</tr>`;
       })
       .join('');
     const la = actionLabel(p, r.a.action);
     const lb = actionLabel(p, r.b.action);
     const pill = (l: Level) => `<span class="pill lvl-${l}">${iconSvg(LEVEL_ICON[l], 14)}${LEVEL_TEXT[l]}</span>`;
 
-    box.innerHTML = `
+    const split = this.reduced
+      ? ''
+      : `<div class="split" aria-hidden="true">
+          <svg viewBox="0 0 400 200" preserveAspectRatio="none">
+            <path class="trunk" pathLength="1" vector-effect="non-scaling-stroke" d="M0 100 L170 100"/>
+            <path class="br ba" pathLength="1" vector-effect="non-scaling-stroke" d="M170 100 C230 100 250 45 400 45"/>
+            <path class="br bb" pathLength="1" vector-effect="non-scaling-stroke" d="M170 100 C230 100 250 155 400 155"/>
+          </svg>
+          <i class="node"></i>
+          <b class="lbl la">A</b><b class="lbl lb">B</b>
+        </div>`;
+
+    box.innerHTML = `${split}
       <div class="fork-head">
         <div>
           <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${fmtClock(r.t0)}</h3>
@@ -780,10 +792,12 @@ export class EtSiTwin extends HTMLElement {
       draw(1);
       return;
     }
-    const t0 = performance.now();
+    // Les courbes commencent à se tracer quand la bifurcation a fini de se dessiner.
+    draw(0);
+    const t0 = performance.now() + 750;
     const anim = (now: number) => {
       if (!this.forkOpen) return;
-      const k = Math.min(1, (now - t0) / 1400);
+      const k = Math.min(1, Math.max(0, (now - t0) / 1400));
       draw(1 - (1 - k) ** 2);
       if (k < 1) requestAnimationFrame(anim);
     };
