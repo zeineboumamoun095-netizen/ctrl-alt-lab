@@ -59,8 +59,8 @@ il permet de **dédoubler le futur** pour comparer deux décisions avant de les 
 
 ## Défi MCP : une IA utilise le jumeau
 
-`npm run build:mcp`, puis ouvrir le dossier dans Claude Code (`.mcp.json` fourni) ou brancher Claude Desktop, Cursor ou Copilot :
-l'IA peut poser des perturbations, avancer le temps et **comparer deux futurs** en langage naturel.
+`npm install`, puis ouvrir le dossier dans Claude Code (`.mcp.json` fourni). Pour Claude Desktop, Cursor ou Copilot : `npm run build:mcp`.
+L’IA peut poser des perturbations, avancer le temps et **comparer deux futurs** en langage naturel.
 Détails, outils et démo : [docs/06-mcp.md](docs/06-mcp.md).
 
 ## Principes non négociables

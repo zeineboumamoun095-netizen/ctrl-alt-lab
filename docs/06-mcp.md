@@ -49,7 +49,7 @@ npm run mcp              # version de développement (TypeScript direct, via tsx
 npm run mcp:inspect      # MCP Inspector : tester chaque outil à la main dans le navigateur
 ```
 
-**Claude Code** : rien à faire, le fichier `.mcp.json` à la racine déclare le serveur. Ouvrir le dossier, accepter le serveur `et-si`.
+**Claude Code** : après `npm install`, rien à faire : `.mcp.json` lance directement `mcp/server.ts` (via tsx). Ouvrir le dossier, accepter le serveur `et-si`.
 
 **Claude Desktop** (`claude_desktop_config.json`), **Cursor** (`.cursor/mcp.json`) : chemin **absolu** vers le fichier construit.
 
@@ -78,6 +78,7 @@ npm run mcp:inspect      # MCP Inspector : tester chaque outil à la main dans l
 ## Le jour J
 
 Changer **une seule ligne** dans `mcp/server.ts` : l'import du pack (`neutralPack` → pack du sujet), puis `npm run build:mcp`.
+`mcp/dist/` n’est pas versionné (règle `dist/` du `.gitignore`) : chaque poste lance `npm run build:mcp` pour les clients autres que Claude Code.
 Les noms d'outils restent génériques ; les identifiants et textes viennent du pack.
 
 ## Limites assumées
