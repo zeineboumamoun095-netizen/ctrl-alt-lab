@@ -533,7 +533,7 @@ function qt(a, i, t) {
   const n = Math.max(Math.abs(r), Math.abs(s), 1) * 0.01;
   return r === s || Number.isFinite(r) && Number.isFinite(s) && Math.abs(r - s) < n ? "tie" : (a.better === "lower" ? r < s : r > s) ? "a" : "b";
 }
-const Dt = 10, Ft = 1500, Ot = 1500, It = 0.25;
+const Dt = 10, Ot = 1500, Ft = 1500, It = 0.25;
 class Nt {
   constructor(i, t = i.sim.seed) {
     g(this, "pack");
@@ -577,8 +577,23 @@ class Nt {
     this.acc += Math.min(i, It) * this.speed * t;
     const e = this.pack.sim.dt, r = [];
     for (; this.acc >= e; )
-      this.acc -= e, ht(this.state, this.pack, r), this.state.t >= this.snapshots[this.snapshots.length - 1].t + Dt && (this.snapshots.push({ t: this.state.t, state: _(this.state) }), this.snapshots.length > Ft && this.snapshots.shift());
+      this.acc -= e, this.stepOnce(r);
     this.dispatch(r);
+  }
+  /**
+   * Avance de `simS` secondes SIMULÉES, sans horloge réelle ni ralenti (agents IA, tests, serveur MCP).
+   * S'arrête plus tôt si `stop()` devient vrai après un pas. Renvoie les événements produits.
+   */
+  runFor(i, t) {
+    const e = [], r = this.state.t + i - 1e-9;
+    for (; this.state.t < r; ) {
+      const s = [];
+      if (this.stepOnce(s), this.dispatch(s), e.push(...s), t != null && t()) break;
+    }
+    return e;
+  }
+  stepOnce(i) {
+    ht(this.state, this.pack, i), this.state.t >= this.snapshots[this.snapshots.length - 1].t + Dt && (this.snapshots.push({ t: this.state.t, state: _(this.state) }), this.snapshots.length > Ot && this.snapshots.shift());
   }
   input(i) {
     const t = [];
@@ -652,7 +667,7 @@ class Nt {
         case "telemetry":
           for (const [o, l] of Object.entries(n.msg.readings)) {
             const p = this.series[o];
-            p.push({ t: n.t, v: l }), p.length > Ot && p.shift();
+            p.push({ t: n.t, v: l }), p.length > Ft && p.shift();
           }
           break;
         case "state.changed":
@@ -696,7 +711,7 @@ function j(a) {
   const e = Math.floor(t / 60), r = t % 60;
   return r ? `${e} h ${String(r).padStart(2, "0")}` : `${e} h`;
 }
-function F(a) {
+function O(a) {
   const i = Math.floor(a), t = Math.floor(i / 3600), e = Math.floor(i % 3600 / 60), r = i % 60;
   return `T+${String(t).padStart(2, "0")}:${String(e).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
@@ -861,7 +876,7 @@ function Yt(a, i) {
     powerOff: a.offActions.some((n) => i.applied.includes(n))
   };
 }
-function O(a, i, t, e = 4) {
+function F(a, i, t, e = 4) {
   return a + (i - a) * (1 - Math.exp(-t * e));
 }
 const I = "http://www.w3.org/2000/svg", B = { w: 640, h: 400 }, z = { x: 255, y: 100, w: 130, h: 215 }, A = { w: 168, h: 64 }, E = { x: 378, y: 44 }, X = [
@@ -1010,7 +1025,7 @@ class Wt {
       this.led.setAttribute("class", `led led-${i.level}`), this.halo.setAttribute("fill", `var(--twin-${i.level === "normal" ? "ok" : i.level === "incident" ? "warn" : "crit"})`), this.lastLevel = i.level, c && !this.reduced && this.wave(i.level === "normal" ? "ok" : i.level === "incident" ? "warn" : "crit", i.level === "normal");
     }
     const s = Yt(this.model, i), n = this.reduced ? 100 : 1;
-    this.fx.heat = O(this.fx.heat, s.heat, r, 2.5 * n), this.fx.surge = O(this.fx.surge, s.surge, r, 4 * n), this.fx.wet = O(this.fx.wet, s.wet, r, 2 * n), this.fx.cool = O(this.fx.cool, s.cooling, r, 1.6 * n);
+    this.fx.heat = F(this.fx.heat, s.heat, r, 2.5 * n), this.fx.surge = F(this.fx.surge, s.surge, r, 4 * n), this.fx.wet = F(this.fx.wet, s.wet, r, 2 * n), this.fx.cool = F(this.fx.cool, s.cooling, r, 1.6 * n);
     const o = Object.values(this.fx).map((c) => c.toFixed(2)).join() + (s.powerOff ? "o" : "");
     if (o !== this.fxSig) {
       this.fxSig = o;
@@ -1022,7 +1037,7 @@ class Wt {
     this.battFill.setAttribute("width", String(Math.max(0, 40 * l))), this.battFill.setAttribute("class", `batt-fill${l < 0.2 ? " low" : ""}`), this.battTxt.textContent = `${P(l * 100, l < 0.995 ? 1 : 0)}%`;
     for (const [c, d] of Object.entries(this.tags)) {
       const f = i.sensors[c], u = (p = i.lastMsg) == null ? void 0 : p.readings[c];
-      u === void 0 ? (d.shown = null, d.val.textContent = "—") : (d.shown = d.shown === null || this.reduced ? u : O(d.shown, u, r, 7), Math.abs(d.shown - u) < 0.5 * 10 ** -d.decimals && (d.shown = u), d.val.textContent = P(d.shown, d.decimals));
+      u === void 0 ? (d.shown = null, d.val.textContent = "—") : (d.shown = d.shown === null || this.reduced ? u : F(d.shown, u, r, 7), Math.abs(d.shown - u) < 0.5 * 10 ** -d.decimals && (d.shown = u), d.val.textContent = P(d.shown, d.decimals));
       const h = t[c], b = `${f.suspect ? "suspect" : h === "critical" ? "crit" : h === "incident" ? "warn" : ""}${s.glitchSensor === c ? " glitch" : ""}`;
       d.g.dataset.cls !== b && (d.g.dataset.cls = b, d.g.setAttribute("class", `tag ${b}`), d.port.setAttribute("class", `port ${b}`), d.note.textContent = f.suspect ? "SUSPECT ?" : "");
     }
@@ -2010,7 +2025,7 @@ class Ut extends HTMLElement {
     if (t === "3d") {
       r.classList.add("loading");
       try {
-        const { Scene3D: n } = await import("./scene3d-Cg2iYa5D.js");
+        const { Scene3D: n } = await import("./scene3d-CmSFVpY2.js");
         if (e !== this.viewToken) return;
         s = new n(this._pack, (o) => this.rt.input({ type: "removeCause", id: o }), nt(this), this.reduced);
       } catch (n) {
@@ -2049,7 +2064,7 @@ class Ut extends HTMLElement {
     ), this.root.querySelectorAll("[data-cause]").forEach((s) => this.bindChip(s));
     const t = this.$("#scrub"), e = this.$(".track .cursor"), r = () => {
       const s = Number(t.min), n = Number(t.max), o = Number(t.value);
-      e.style.display = "block", e.style.left = `${(o - s) / Math.max(n - s, 1) * 100}%`, e.querySelector("b").textContent = F(o);
+      e.style.display = "block", e.style.left = `${(o - s) / Math.max(n - s, 1) * 100}%`, e.querySelector("b").textContent = O(o);
     };
     t.addEventListener("pointerdown", () => this.scrubbing = !0), t.addEventListener("focus", () => this.scrubbing = !0), t.addEventListener("input", r), t.addEventListener("change", () => {
       const s = Number(t.value);
@@ -2183,7 +2198,7 @@ class Ut extends HTMLElement {
   renderFast() {
     var n, o, l;
     const t = this.rt.state, e = performance.now(), r = Math.min((e - (this.lastFast || e)) / 1e3, 0.1);
-    this.lastFast = e, this.$("#clock").innerHTML = `<b>${F(t.t)}</b>`;
+    this.lastFast = e, this.$("#clock").innerHTML = `<b>${O(t.t)}</b>`;
     const s = this.$("#stage");
     s.classList.toggle("slow", this.rt.slowMo), s.dataset.level = t.level, this.slowShown !== this.rt.slowMo && (this.slowShown = this.rt.slowMo, (o = (n = this.scene).setSlow) == null || o.call(n, this.rt.slowMo)), this.scene.update(t, this.sensorLevels());
     for (const [p, c] of Object.entries(this._pack.sensors)) {
@@ -2267,11 +2282,11 @@ class Ut extends HTMLElement {
     const t = this.rt.log, e = t.length ? t[t.length - 1].t : -1, r = Number(((n = this.sig.log) == null ? void 0 : n.split("|")[0]) ?? t.length);
     if (!this.changed("log", `${t.length}|${e}`)) return;
     const s = Math.max(0, Math.min(t.length - r, 40));
-    this.$("#log").innerHTML = t.slice(-40).reverse().map((o, l) => `<li${l < s ? ' class="fresh"' : ""}><time>${F(o.t).slice(2)}</time><span class="k-${o.kind}${o.level ? ` l-${o.level}` : ""}">${w(o.text)}</span></li>`).join("");
+    this.$("#log").innerHTML = t.slice(-40).reverse().map((o, l) => `<li${l < s ? ' class="fresh"' : ""}><time>${O(o.t).slice(2)}</time><span class="k-${o.kind}${o.level ? ` l-${o.level}` : ""}">${w(o.text)}</span></li>`).join("");
   }
   renderTimeline() {
     const t = this.rt.state, e = this.rt.earliestT, r = Math.max(t.t, e + 60), s = this.$("#scrub");
-    this.scrubbing || (s.min = String(Math.floor(e)), s.max = String(Math.ceil(r)), s.value = String(Math.floor(t.t)), s.setAttribute("aria-valuetext", F(t.t)));
+    this.scrubbing || (s.min = String(Math.floor(e)), s.max = String(Math.ceil(r)), s.value = String(Math.floor(t.t)), s.setAttribute("aria-valuetext", O(t.t)));
     const n = this.rt.log.map((o) => ({ t: o.t, kind: o.kind }));
     Rt(this.$(".track canvas"), this.rt.levelTrack, n, e, r, this.pal);
   }
@@ -2338,7 +2353,7 @@ class Ut extends HTMLElement {
     r.innerHTML = `${m}
       <div class="fork-head">
         <div>
-          <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${F(t.t0)}</h3>
+          <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${O(t.t0)}</h3>
           <p>${w(s.label)} sur les ${j(t.horizonS)} à venir. Le présent est en pause.</p>
         </div>
         <button class="ghost" data-fork-close>${S("close", 16)}Revenir</button>
@@ -2391,7 +2406,7 @@ export {
   Ut as E,
   Nt as T,
   Ht as a,
-  O as b,
+  F as b,
   H as c,
   w as e,
   P as f,

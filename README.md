@@ -55,6 +55,13 @@ il permet de **dédoubler le futur** pour comparer deux décisions avant de les 
 | [docs/03-mission-pack.md](docs/03-mission-pack.md) | Schéma du « pack de mission » : la seule partie à réécrire selon le sujet national |
 | [docs/04-integrations.md](docs/04-integrations.md) | **Mis de côté** : idées d'intégration avec d'autres défis, pour plus tard |
 | [docs/05-plan-nuit.md](docs/05-plan-nuit.md) | Déroulé heure par heure, rôles, plan B, checklist de rendu |
+| [docs/06-mcp.md](docs/06-mcp.md) | Serveur MCP : une IA utilise le jumeau comme un visiteur |
+
+## Défi MCP : une IA utilise le jumeau
+
+`npm run build:mcp`, puis ouvrir le dossier dans Claude Code (`.mcp.json` fourni) ou brancher Claude Desktop, Cursor ou Copilot :
+l'IA peut poser des perturbations, avancer le temps et **comparer deux futurs** en langage naturel.
+Détails, outils et démo : [docs/06-mcp.md](docs/06-mcp.md).
 
 ## Principes non négociables
 

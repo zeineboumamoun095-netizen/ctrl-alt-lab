@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "et-si": {
+      "command": "node",
+      "args": ["mcp/dist/et-si-mcp.mjs"]
+    }
+  }
+}

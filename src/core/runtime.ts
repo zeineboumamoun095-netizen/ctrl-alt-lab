@@ -115,13 +115,34 @@ export class TwinRuntime {
     const ev: SimEvent[] = [];
     while (this.acc >= dt) {
       this.acc -= dt;
-      step(this.state, this.pack, ev);
-      if (this.state.t >= this.snapshots[this.snapshots.length - 1].t + SNAPSHOT_EVERY_S) {
-        this.snapshots.push({ t: this.state.t, state: cloneState(this.state) });
-        if (this.snapshots.length > SNAPSHOT_MAX) this.snapshots.shift();
-      }
+      this.stepOnce(ev);
     }
     this.dispatch(ev);
+  }
+
+  /**
+   * Avance de `simS` secondes SIMULÉES, sans horloge réelle ni ralenti (agents IA, tests, serveur MCP).
+   * S'arrête plus tôt si `stop()` devient vrai après un pas. Renvoie les événements produits.
+   */
+  runFor(simS: number, stop?: () => boolean): SimEvent[] {
+    const all: SimEvent[] = [];
+    const end = this.state.t + simS - 1e-9;
+    while (this.state.t < end) {
+      const ev: SimEvent[] = [];
+      this.stepOnce(ev);
+      this.dispatch(ev);
+      all.push(...ev);
+      if (stop?.()) break;
+    }
+    return all;
+  }
+
+  private stepOnce(ev: SimEvent[]) {
+    step(this.state, this.pack, ev);
+    if (this.state.t >= this.snapshots[this.snapshots.length - 1].t + SNAPSHOT_EVERY_S) {
+      this.snapshots.push({ t: this.state.t, state: cloneState(this.state) });
+      if (this.snapshots.length > SNAPSHOT_MAX) this.snapshots.shift();
+    }
   }
 
   input(i: SimInput) {
