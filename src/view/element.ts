@@ -57,6 +57,11 @@ export class EtSiTwin extends HTMLElement {
   private scrubbing = false;
   private reduced = false;
   private unsub: (() => void) | null = null;
+  /** Valeurs affichées dans le panneau « Mesures » : elles glissent vers la dernière lecture. */
+  private shownMeas: Record<string, number | null> = {};
+  private lastFast = 0;
+  private slowShown = false;
+  private alertIds = new Set<string>();
 
   constructor() {
     super();
@@ -124,8 +129,16 @@ export class EtSiTwin extends HTMLElement {
     this.scene = this.make2D();
     this.viewMode = '2d';
     this.sig = {};
+    this.shownMeas = {};
+    this.alertIds = new Set();
+    this.slowShown = false;
     this.forkOpen = false;
     this.render();
+    if (!this.reduced) {
+      const app = this.$('.app');
+      app.classList.add('intro');
+      setTimeout(() => app.classList.remove('intro'), 1800);
+    }
     this.unsub = this.rt.on((e) => this.onEvent(e));
     const saved = store(GUIDE_KEY);
     this.setGuide(saved === 'done' ? -1 : 0);
@@ -234,6 +247,7 @@ export class EtSiTwin extends HTMLElement {
     this.$('#view').prepend(this.scene.el);
     this.pal = readPalette(this);
     this.bindControls();
+    this.bindMicro();
     this.renderSlow();
     this.renderFast();
   }
@@ -241,7 +255,29 @@ export class EtSiTwin extends HTMLElement {
   // ---------------------------------------------------------------- Vue 2D / 3D
 
   private make2D(): TwinView {
-    return new Scene(this._pack, (id) => this.rt.input({ type: 'removeCause', id }));
+    return new Scene(this._pack, (id) => this.rt.input({ type: 'removeCause', id }), this.reduced);
+  }
+
+  /** Remplace la vue avec une transition : l'ancienne se dissout, la nouvelle se matérialise. */
+  private swapView(next: TwinView) {
+    const host = this.$('#view');
+    const old = this.scene;
+    this.scene = next;
+    host.prepend(next.el);
+    this.slowShown = false;
+    if (this.reduced || !old) {
+      old?.dispose();
+      return;
+    }
+    const oldEl = old.el as HTMLElement;
+    oldEl.classList.add('view-leave');
+    (next.el as HTMLElement).classList.add('view-enter');
+    host.classList.add('swapping');
+    setTimeout(() => {
+      old.dispose();
+      (next.el as HTMLElement).classList.remove('view-enter');
+      host.classList.remove('swapping');
+    }, 650);
   }
 
   /** Bascule de représentation. La 3D (Three.js) n'est téléchargée qu'au premier passage en 3D. */
@@ -249,6 +285,8 @@ export class EtSiTwin extends HTMLElement {
     const token = ++this.viewToken;
     const host = this.$('#view');
     if (mode === this.viewMode && this.scene) {
+      // Retour à la vue courante pendant un chargement de la 3D : le chargement est abandonné.
+      host.classList.remove('loading');
       this.renderViewSwitch();
       return;
     }
@@ -275,10 +313,8 @@ export class EtSiTwin extends HTMLElement {
     } else {
       next = this.make2D();
     }
-    this.scene.dispose();
-    this.scene = next;
+    this.swapView(next);
     this.viewMode = mode;
-    host.prepend(next.el);
     this.renderViewSwitch();
   }
 
@@ -367,6 +403,59 @@ export class EtSiTwin extends HTMLElement {
     });
   }
 
+  /** Micro-interactions : onde lumineuse qui part du point de clic sur chaque bouton. */
+  private bindMicro() {
+    if (this.reduced) return;
+    this.root.addEventListener('pointerdown', (e) => {
+      const pe = e as PointerEvent;
+      const b = (pe.target as HTMLElement).closest<HTMLElement>('button, select');
+      if (!b || (b as HTMLButtonElement).disabled || b.tagName === 'SELECT' || b.classList.contains('elab3d')) return;
+      const r = b.getBoundingClientRect();
+      const d = Math.hypot(r.width, r.height) * 2;
+      const s = document.createElement('span');
+      s.className = 'ripple';
+      s.style.cssText = `width:${d}px;height:${d}px;left:${pe.clientX - r.left - d / 2}px;top:${pe.clientY - r.top - d / 2}px`;
+      b.appendChild(s);
+      setTimeout(() => s.remove(), 650);
+    });
+  }
+
+  /** Injection : une perturbation s'envole de sa pastille et plonge dans la scène. */
+  private inject(id: string) {
+    if (this.reduced) return;
+    const chip = this.$(`[data-cause="${CSS.escape(id)}"] .ic`);
+    const stage = this.$('#view');
+    if (!chip || !stage) return;
+    const app = this.$('.app').getBoundingClientRect();
+    const a = chip.getBoundingClientRect();
+    const b = stage.getBoundingClientRect();
+    const x0 = a.left + a.width / 2 - app.left;
+    const y0 = a.top + a.height / 2 - app.top;
+    const x1 = b.left + b.width / 2 - app.left;
+    const y1 = b.top + b.height * 0.62 - app.top;
+    const orb = document.createElement('div');
+    orb.className = 'orb';
+    orb.innerHTML = iconSvg(this._pack.causes[id]?.icon ?? 'bolt', 16);
+    this.$('.app').appendChild(orb);
+    const mx = (x0 + x1) / 2;
+    const my = Math.min(y0, y1) - 70;
+    const frames: Keyframe[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const u = i / 12;
+      const x = (1 - u) ** 2 * x0 + 2 * (1 - u) * u * mx + u * u * x1;
+      const y = (1 - u) ** 2 * y0 + 2 * (1 - u) * u * my + u * u * y1;
+      const sc = u < 0.85 ? 1 + 0.25 * Math.sin(u * Math.PI) : 1.2 - (u - 0.85) * 7;
+      frames.push({ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${Math.max(0.1, sc)})`, opacity: u > 0.9 ? 0 : 1 });
+    }
+    orb.animate(frames, { duration: 620, easing: 'cubic-bezier(.45,0,.25,1)' }).onfinish = () => {
+      orb.remove();
+      const st = this.$('#stage');
+      st.classList.remove('impact');
+      void st.offsetWidth;
+      st.classList.add('impact');
+    };
+  }
+
   /** Perturbation : glisser-déposer dans la scène, ou simple clic / Entrée (alternative accessible). */
   private bindChip(chip: HTMLButtonElement) {
     const id = chip.dataset.cause!;
@@ -448,6 +537,17 @@ export class EtSiTwin extends HTMLElement {
       case 'alert.raised':
         this.announce(`${e.level === 'critical' ? 'Critique' : 'Incident'} : ${e.title}. ${e.message}`, e.level === 'critical');
         break;
+      case 'cause.added':
+        this.inject(e.id);
+        break;
+      case 'state.changed': {
+        if (this.reduced) break;
+        const st = this.$('#stage');
+        st.classList.remove('recover', 'alarm');
+        void st.offsetWidth;
+        st.classList.add(e.to === 'normal' ? 'recover' : 'alarm');
+        break;
+      }
       case 'decision.requested':
         this.sig.decision = '';
         this.announce(`Décision à prendre : ${e.title}. Le temps ralentit.`, false);
@@ -501,9 +601,38 @@ export class EtSiTwin extends HTMLElement {
 
   private renderFast() {
     const s = this.rt.state;
+    const now = performance.now();
+    const dt = Math.min((now - (this.lastFast || now)) / 1000, 0.1);
+    this.lastFast = now;
     this.$('#clock').innerHTML = `<b>${fmtClock(s.t)}</b>`;
-    this.$('#stage').classList.toggle('slow', this.rt.slowMo);
+    const stage = this.$('#stage');
+    stage.classList.toggle('slow', this.rt.slowMo);
+    stage.dataset.level = s.level;
+    if (this.slowShown !== this.rt.slowMo) {
+      this.slowShown = this.rt.slowMo;
+      this.scene.setSlow?.(this.rt.slowMo);
+    }
     this.scene.update(s, this.sensorLevels());
+    // Mesures : le chiffre « roule » vers la nouvelle lecture.
+    for (const [id, def] of Object.entries(this._pack.sensors)) {
+      const v = s.lastMsg?.readings[id];
+      const row = this.$(`[data-meas="${id}"] .v`);
+      if (!row) continue;
+      if (v === undefined) {
+        this.shownMeas[id] = null;
+        row.textContent = `— ${def.unit}`;
+        continue;
+      }
+      const cur = this.shownMeas[id];
+      let next = cur === null || cur === undefined || this.reduced ? v : cur + (v - cur) * (1 - Math.exp(-dt * 7));
+      if (Math.abs(next - v) < 0.5 * 10 ** -def.decimals) next = v;
+      if (cur !== undefined && cur !== null && Math.abs(v - cur) >= 10 ** -def.decimals && row.dataset.trend !== (v > cur ? 'up' : 'down')) {
+        row.dataset.trend = v > cur ? 'up' : 'down';
+      }
+      if (next === v) delete row.dataset.trend;
+      this.shownMeas[id] = next;
+      row.textContent = `${fmtNumber(next, def.decimals)} ${def.unit}`;
+    }
   }
 
   private renderSlow() {
@@ -538,8 +667,9 @@ export class EtSiTwin extends HTMLElement {
     const l = this.rt.state.level;
     if (!this.changed('level', l)) return;
     const el = this.$('#level');
-    el.className = `pill lvl-${l}`;
+    el.className = `pill lvl-${l}${this.reduced || !this.sig.levelSeen ? '' : ' pop'}`;
     el.innerHTML = `${iconSvg(LEVEL_ICON[l], 16)}${LEVEL_TEXT[l]}`;
+    this.sig.levelSeen = '1';
   }
 
   private renderChips() {
@@ -566,10 +696,12 @@ export class EtSiTwin extends HTMLElement {
       box.innerHTML = `<div class="calm">${iconSvg('check', 18)}Tout est normal. Perturbe l’environnement pour voir l’objet réagir.</div>`;
       return;
     }
+    const seen = this.alertIds;
+    this.alertIds = new Set(list.map((a) => a.id));
     box.innerHTML = list
       .map((a) => {
         const reco = a.recommend.find((r) => !applied.has(r));
-        return `<div class="alert lvl-${a.level}">
+        return `<div class="alert lvl-${a.level}${seen.has(a.id) ? '' : ' fresh'}">
           ${iconSvg(LEVEL_ICON[a.level], 18, LEVEL_TEXT[a.level])}
           <div><div class="t">${esc(a.title)}</div><div class="m">${esc(a.message)}</div></div>
           ${reco ? `<div class="act"><button class="btn reco" data-act="${esc(reco)}">Conseillé : ${esc(actionLabel(this._pack, reco))}</button></div>` : ''}
@@ -597,12 +729,11 @@ export class EtSiTwin extends HTMLElement {
 
   private renderMeasures() {
     const s = this.rt.state;
-    for (const [id, def] of Object.entries(this._pack.sensors)) {
+    const beat = this.reduced ? null : 0.5 + 0.5 * Math.sin(performance.now() / 380);
+    for (const id of Object.keys(this._pack.sensors)) {
       const row = this.$(`[data-meas="${id}"]`);
-      const v = s.lastMsg?.readings[id];
-      row.querySelector('.v')!.textContent = `${v === undefined ? '—' : fmtNumber(v, def.decimals)} ${def.unit}`;
       const color = s.sensors[id].suspect ? this.pal.warn : this.pal.accent;
-      drawSpark(row.querySelector('canvas')!, this.rt.series[id], s.t, 600, color, this.pal);
+      drawSpark(row.querySelector('canvas')!, this.rt.series[id], s.t, 600, color, this.pal, beat);
     }
     const box = this.$<HTMLDetailsElement>('#rawBox');
     if (box.open) this.$('#raw').textContent = s.lastMsg ? JSON.stringify(s.lastMsg, null, 2) : 'Aucun message reçu pour l’instant.';
@@ -611,11 +742,13 @@ export class EtSiTwin extends HTMLElement {
   private renderLog() {
     const log = this.rt.log;
     const lastT = log.length ? log[log.length - 1].t : -1;
+    const prevLen = Number(this.sig.log?.split('|')[0] ?? log.length);
     if (!this.changed('log', `${log.length}|${lastT}`)) return;
+    const fresh = Math.max(0, Math.min(log.length - prevLen, 40));
     this.$('#log').innerHTML = log
       .slice(-40)
       .reverse()
-      .map((l) => `<li><time>${fmtClock(l.t).slice(2)}</time><span class="k-${l.kind}${l.level ? ` l-${l.level}` : ''}">${esc(l.text)}</span></li>`)
+      .map((l, i) => `<li${i < fresh ? ' class="fresh"' : ''}><time>${fmtClock(l.t).slice(2)}</time><span class="k-${l.kind}${l.level ? ` l-${l.level}` : ''}">${esc(l.text)}</span></li>`)
       .join('');
   }
 

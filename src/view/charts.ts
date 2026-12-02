@@ -45,7 +45,7 @@ export function levelColor(p: Palette, l: Level) {
 }
 
 /** Petite courbe des mesures reçues (fenêtre glissante). */
-export function drawSpark(c: HTMLCanvasElement, pts: { t: number; v: number }[], now: number, windowS: number, color: string, p: Palette) {
+export function drawSpark(c: HTMLCanvasElement, pts: { t: number; v: number }[], now: number, windowS: number, color: string, p: Palette, pulse: number | null = null) {
   const r = prepCanvas(c);
   if (!r) return;
   const { ctx, w, h } = r;
@@ -80,6 +80,14 @@ export function drawSpark(c: HTMLCanvasElement, pts: { t: number; v: number }[],
   ctx.beginPath();
   ctx.arc(x(last.t), y(last.v), 2.5, 0, Math.PI * 2);
   ctx.fill();
+  // Tête de la courbe : un halo qui respire, signe que la mesure est vivante.
+  if (pulse !== null) {
+    ctx.globalAlpha = 0.18 + 0.22 * pulse;
+    ctx.beginPath();
+    ctx.arc(x(last.t), y(last.v), 4 + 3 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 }
 
 /**

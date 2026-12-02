@@ -10,6 +10,8 @@ export interface TwinView {
   pulse(lost: boolean, reduced: boolean): void;
   /** 'led' | 'sensor:<id>' | 'cause:<id>' */
   highlight(target: string): void;
+  /** Moment de bascule : les animations ralentissent avec le temps simulé. */
+  setSlow?(slow: boolean): void;
   reset(): void;
   dispose(): void;
 }

@@ -431,6 +431,240 @@ details.raw pre {
   to { clip-path: inset(0 0 0 0 round var(--twin-radius)); }
 }
 
+/* =====================================================================
+   Laboratoire vivant : animations
+   ===================================================================== */
+
+/* Ouverture : les zones du laboratoire s'allument l'une après l'autre. */
+.app.intro > .head, .app.intro > .palette, .app.intro > .stage, .app.intro > .side > .card, .app.intro > .timeline {
+  animation: rise-in .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.app.intro > .head { animation-delay: .05s; }
+.app.intro > .palette { animation-delay: .25s; }
+.app.intro > .stage { animation: stage-on .9s cubic-bezier(.2, .8, .2, 1) .1s both; }
+.app.intro > .side > .card:nth-child(1) { animation-delay: .35s; }
+.app.intro > .side > .card:nth-child(2) { animation-delay: .43s; }
+.app.intro > .side > .card:nth-child(3) { animation-delay: .51s; }
+.app.intro > .side > .card:nth-child(4) { animation-delay: .59s; }
+.app.intro > .timeline { animation-delay: .6s; }
+.app.intro .cause { animation: rise-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+.app.intro .cause:nth-of-type(1) { animation-delay: .35s; } .app.intro .cause:nth-of-type(2) { animation-delay: .42s; }
+.app.intro .cause:nth-of-type(3) { animation-delay: .49s; } .app.intro .cause:nth-of-type(4) { animation-delay: .56s; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes stage-on {
+  0% { opacity: 0; clip-path: inset(49% 0 49% 0 round var(--twin-radius)); }
+  45% { opacity: 1; clip-path: inset(49% 0 49% 0 round var(--twin-radius)); }
+  100% { clip-path: inset(0 0 0 0 round var(--twin-radius)); }
+}
+
+/* Logo : un reflet passe lentement, comme sur un instrument. */
+.mark { position: relative; overflow: hidden; }
+.mark::after {
+  content: ""; position: absolute; inset: -40%;
+  background: linear-gradient(115deg, transparent 40%, rgb(255 255 255 / .45) 50%, transparent 60%);
+  transform: translateX(-70%); animation: sheen 7s ease-in-out 2s infinite;
+}
+@keyframes sheen { 0%, 80% { transform: translateX(-70%); } 100% { transform: translateX(70%); } }
+
+/* Boutons : légère élévation, reflet au survol, onde au clic. */
+.btn, .primary, .ghost, .cause, .speed button, .vswitch button {
+  position: relative; overflow: hidden; isolation: isolate;
+  transition: transform .18s cubic-bezier(.2, .8, .2, 1), border-color .18s, background-color .18s, box-shadow .25s, color .18s, filter .18s;
+}
+.btn:hover:not(:disabled), .primary:hover, .ghost:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--twin-accent) 70%, transparent);
+}
+.btn:active:not(:disabled), .primary:active, .ghost:active, .cause:active, .speed button:active, .vswitch button:active { transform: translateY(0) scale(.97); }
+.primary::before, .btn::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--twin-ink) 14%, transparent) 50%, transparent 65%);
+  transform: translateX(-100%); transition: transform .6s ease;
+}
+.primary:hover::before, .btn:hover:not(:disabled)::before { transform: translateX(100%); }
+.btn:disabled { opacity: .55; cursor: default; }
+.ripple {
+  position: absolute; border-radius: 50%; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, color-mix(in srgb, currentColor 35%, transparent) 0 30%, transparent 62%);
+  transform: scale(0); animation: ripple .6s ease-out forwards;
+}
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+.decision .primary { animation: call 2.4s ease-in-out .6s infinite; }
+@keyframes call {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--twin-accent) 55%, transparent); }
+  50% { box-shadow: 0 0 0 7px transparent; }
+}
+
+/* Pastilles de perturbation : l'icône s'anime, la pastille active vibre de son énergie. */
+.cause .ic { transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), background-color .2s, color .2s, box-shadow .3s; }
+.cause:hover .ic { transform: scale(1.1) rotate(-6deg); }
+.cause[aria-pressed="true"] .ic {
+  background: var(--twin-accent); color: var(--twin-accent-ink);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--twin-accent) 60%, transparent); animation: live 1.8s ease-out infinite;
+}
+@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--twin-accent) 55%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.orb {
+  position: absolute; left: 0; top: 0; z-index: 20; pointer-events: none; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--twin-accent-ink); background: var(--twin-accent);
+  box-shadow: 0 0 18px 4px color-mix(in srgb, var(--twin-accent) 65%, transparent), 0 0 46px 10px color-mix(in srgb, var(--twin-accent) 25%, transparent);
+}
+
+/* Scène : la bordure et la lumière ambiante prennent la couleur de l'état, en douceur. */
+.stage { --lvl: var(--twin-ok); transition: box-shadow .8s ease, border-color .8s ease; }
+.stage[data-level="incident"] { --lvl: var(--twin-warn); border-color: color-mix(in srgb, var(--twin-warn) 45%, var(--twin-line)); }
+.stage[data-level="critical"] {
+  --lvl: var(--twin-crit); border-color: color-mix(in srgb, var(--twin-crit) 60%, var(--twin-line));
+  animation: crit-breath 1.6s ease-in-out infinite;
+}
+@keyframes crit-breath {
+  50% { box-shadow: inset 0 0 60px -20px color-mix(in srgb, var(--twin-crit) 45%, transparent); }
+}
+.stage::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0;
+  background: radial-gradient(ellipse 70% 60% at 50% 60%, color-mix(in srgb, var(--lvl) 16%, transparent), transparent 70%);
+  transition: opacity .8s;
+}
+.stage[data-level="incident"]::before, .stage[data-level="critical"]::before { opacity: 1; }
+.stage.impact .view { animation: impact .5s ease-out; }
+@keyframes impact { 0% { filter: brightness(1.35); } 100% { filter: none; } }
+.stage.recover::after, .stage.alarm::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; border-radius: inherit;
+}
+.stage.recover::after {
+  background: radial-gradient(circle at 50% 62%, transparent 0, color-mix(in srgb, var(--twin-ok) 30%, transparent) 10%, transparent 22%) 50% 62% / 0 0 no-repeat;
+  animation: heal 1.4s cubic-bezier(.2, .7, .2, 1) forwards;
+}
+@keyframes heal { 0% { background-size: 0% 0%; opacity: 1; } 100% { background-size: 900% 900%; opacity: 0; } }
+.stage.alarm::after { box-shadow: inset 0 0 0 2px var(--lvl); animation: alarm .9s ease-out forwards; }
+@keyframes alarm { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* Moment de bascule : un voile de « temps ralenti » balaie la scène. */
+.stage.slow .view::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in srgb, var(--twin-accent) 6%, transparent) 3px 4px);
+  animation: slowmo 3s linear infinite; mix-blend-mode: screen;
+}
+@keyframes slowmo { from { background-position: 0 0; } to { background-position: 0 120px; } }
+.app:has(.stage.slow) .clock b { color: var(--twin-warn); }
+
+/* Bascule 2D / 3D : l'ancienne vue se dissout, la nouvelle se matérialise par balayage. */
+.view.swapping > .view-leave {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  animation: view-out .6s cubic-bezier(.4, 0, .6, 1) forwards;
+}
+.view > .view-enter { animation: view-in .65s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes view-out { to { opacity: 0; transform: scale(.94); filter: blur(10px); } }
+@keyframes view-in {
+  from { opacity: 0; transform: scale(1.04); filter: blur(8px) brightness(1.6); clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.view.loading::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; z-index: 3;
+  background: linear-gradient(90deg, transparent, var(--twin-accent), transparent);
+  animation: loadbar 1s linear infinite;
+}
+@keyframes loadbar { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Vue 3D : étiquettes qui apparaissent après la mise sous tension, parasites en cas de panne capteur. */
+.v3d .v3d-overlay, .v3d .v3d-lines { transition: opacity .6s ease .1s; }
+.v3d.booting .v3d-overlay, .v3d.booting .v3d-lines { opacity: 0; }
+.v3d.glitching canvas {
+  animation: glitch-shift .16s steps(2, jump-none) infinite;
+  filter: drop-shadow(3px 0 0 color-mix(in srgb, var(--twin-crit) 70%, transparent)) drop-shadow(-3px 0 0 color-mix(in srgb, var(--twin-future-a) 70%, transparent));
+}
+@keyframes glitch-shift {
+  0% { transform: translate(-3px, 0); clip-path: inset(12% 0 58% 0); }
+  50% { transform: translate(4px, 1px); clip-path: inset(46% 0 22% 0); }
+  100% { transform: none; clip-path: none; }
+}
+.tag3d { transition: border-color .4s, box-shadow .4s; }
+.tag3d.warn { box-shadow: 0 0 18px -6px var(--twin-warn); }
+.tag3d.crit { box-shadow: 0 0 22px -4px var(--twin-crit); }
+.tag3d.glitch b, .tag.glitch .val { animation: glitch-text .5s steps(3, jump-none) infinite; }
+@keyframes glitch-text {
+  0% { text-shadow: 2px 0 var(--twin-crit), -2px 0 var(--twin-future-a); transform: translateX(0); }
+  33% { text-shadow: -2px 0 var(--twin-crit), 2px 0 var(--twin-future-a); transform: translateX(1px); opacity: .7; }
+  66% { text-shadow: none; transform: translateX(-1px); }
+}
+.tag3d.glitch b { display: inline-block; }
+.v3d-lines path { transition: stroke .4s; }
+.v3d-lines path.glitch { stroke: var(--twin-warn); stroke-dasharray: 2 5; animation: dash 0.4s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -14; } }
+
+/* Vue 2D : mise sous tension, lévitation, réactions physiques (variables --heat, --surge, --wet, --cool). */
+.scene { --heat: 0; --surge: 0; --wet: 0; --cool: 0; }
+.scene .device { animation: float2d 6s ease-in-out infinite; }
+.scene .shadow2d { fill: currentColor; opacity: .14; transform-box: fill-box; transform-origin: center; animation: shadow2d 6s ease-in-out infinite; }
+@keyframes float2d { 50% { transform: translateY(-5px); } }
+@keyframes shadow2d { 50% { transform: scaleX(.9); opacity: .09; } }
+.scene.boot .device-inner { animation: materialize 1.4s cubic-bezier(.4, 0, .2, 1) .15s both; }
+.scene.boot .scan2d { animation: scan2d 1.4s cubic-bezier(.4, 0, .2, 1) .15s both; }
+.scan2d { fill: var(--twin-accent); opacity: 0; filter: drop-shadow(0 0 6px var(--twin-accent)); }
+@keyframes materialize { from { clip-path: inset(79% 0 0 0) view-box; } to { clip-path: inset(0 0 0 0) view-box; } }
+@keyframes scan2d { 0% { transform: translateY(0); opacity: 1; } 90% { opacity: 1; } 100% { transform: translateY(-300px); opacity: 0; } }
+.scene .body { transition: fill 1.6s ease, filter .6s; filter: drop-shadow(0 0 calc(var(--heat) * 16px) color-mix(in srgb, var(--twin-crit) calc(var(--heat) * 90%), transparent)); }
+.scene .heatfx { opacity: var(--heat); }
+.scene .hw { fill: none; stroke: var(--twin-crit); stroke-width: 2.5; stroke-linecap: round; opacity: 0; animation: rise 1.8s ease-in infinite; }
+.scene .sheen { opacity: calc(var(--wet) * .35); }
+.scene .puddle { fill: var(--twin-future-a); opacity: calc(var(--wet) * .3); transform-box: fill-box; transform-origin: center; transform: scale(calc(.5 + var(--wet) * .5)); }
+.scene .rain { opacity: var(--wet); }
+.scene .drop { stroke: var(--twin-future-a); stroke-width: 2; stroke-linecap: round; animation: rain 1.1s linear infinite; }
+@keyframes rain { 0% { transform: translateY(40px); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(320px); opacity: .2; } }
+.scene .current { fill: var(--twin-accent); opacity: calc(var(--surge) * .9); filter: drop-shadow(0 0 4px var(--twin-accent)); animation: current 0.9s linear infinite; }
+@keyframes current { to { transform: translateY(-215px); } }
+.scene .arcs path { fill: none; stroke: color-mix(in srgb, var(--twin-accent) 55%, white); stroke-width: 2; stroke-linejoin: bevel; opacity: 0; filter: drop-shadow(0 0 4px var(--twin-accent)); }
+.scene .arcs path.on { opacity: 1; }
+.scene .airflow { opacity: var(--cool); }
+.scene .air { fill: none; stroke: var(--twin-future-a); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 46 380; animation: air 1.8s linear infinite; }
+@keyframes air { from { stroke-dashoffset: 426; } to { stroke-dashoffset: 0; } }
+.scene.off .body { fill: color-mix(in srgb, var(--twin-surface-2) 55%, black); }
+.scene.off .plate, .scene.off .devname, .scene.off .emitters, .scene.off .leader { opacity: .45; transition: opacity 1.6s; }
+.scene .plate, .scene .devname, .scene .emitters, .scene .leader { transition: opacity 1.6s; }
+.scene.glitching .device-inner {
+  transform: translateX(4px); filter: drop-shadow(-3px 0 var(--twin-crit)) drop-shadow(3px 0 var(--twin-future-a));
+}
+.scene.glitching .leader { stroke-dasharray: 2 5; }
+.scene.slowmo .device, .scene.slowmo .shadow2d, .scene.slowmo .fx, .scene.slowmo .drop, .scene.slowmo .air, .scene.slowmo .current { animation-duration: 18s, 18s; }
+.scene .port-halo { fill: var(--twin-ok); opacity: .12; filter: blur(3px); animation: breathe 3.2s ease-in-out infinite; }
+.scene .port { transition: stroke .4s; }
+.scene .port.read { animation: read .7s ease-out; }
+@keyframes read { from { filter: drop-shadow(0 0 6px var(--twin-accent)); stroke: var(--twin-accent); } }
+.scene .ant-tip { fill: var(--twin-muted); }
+.scene .ant-tip.tx { animation: tx .6s ease-out; }
+@keyframes tx { from { fill: var(--twin-accent); filter: drop-shadow(0 0 6px var(--twin-accent)); } }
+.scene .ant-tip.tx.lost { animation-name: txlost; }
+@keyframes txlost { from { fill: var(--twin-crit); } }
+.pulse.echo { stroke-width: 1.2; opacity: .5; }
+.scene .wave { fill: none; stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: wave2d 1.3s cubic-bezier(.2, .7, .2, 1) both; }
+.scene .wave-ok { stroke: var(--twin-ok); } .scene .wave-warn { stroke: var(--twin-warn); } .scene .wave-crit { stroke: var(--twin-crit); }
+@keyframes wave2d { from { transform: scale(.4); opacity: .9; } to { transform: scale(4); opacity: 0; } }
+.scene .emitter { transform-box: view-box; }
+.scene .emitter.flash { animation: land .55s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes land { from { transform: scale(.2); opacity: 0; } }
+.scene .landing { fill: none; stroke: var(--twin-accent); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.scene .emitter.flash .landing { animation: wave2d .8s ease-out; }
+.scene .device.flash { animation: float2d 6s ease-in-out infinite, healglow 1.2s ease-out; }
+@keyframes healglow { from { filter: drop-shadow(0 0 14px var(--twin-ok)); } }
+
+/* Panneau latéral : alertes et journal glissent en place, les chiffres indiquent leur tendance. */
+.alert.fresh { animation: slide-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+.alert.fresh.lvl-critical { animation: slide-in .45s cubic-bezier(.2, .8, .2, 1) both, shake .4s ease .45s; }
+@keyframes slide-in { from { opacity: 0; transform: translateX(14px); } }
+@keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+.log li.fresh { animation: log-in .5s ease-out both; }
+@keyframes log-in { from { opacity: .35; transform: translateY(-6px); background: color-mix(in srgb, var(--twin-accent) 18%, transparent); } }
+.meas .v { transition: color .4s; }
+.meas .v[data-trend="up"] { color: var(--twin-warn); }
+.meas .v[data-trend="down"] { color: var(--twin-future-a); }
+.meas .v[data-trend]::after { font-size: 9px; margin-left: 4px; vertical-align: 2px; }
+.meas .v[data-trend="up"]::after { content: "▲"; }
+.meas .v[data-trend="down"]::after { content: "▼"; }
+.pill { transition: color .5s, background-color .5s, border-color .5s; }
+.pill.pop { animation: pop .5s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pop { 0% { transform: scale(.85); } 100% { transform: none; } }
+.pill.lvl-critical { animation: pop .5s cubic-bezier(.3, 1.6, .5, 1), glowpill 1.4s ease-in-out .5s infinite; }
+@keyframes glowpill { 50% { box-shadow: 0 0 14px -2px var(--twin-crit); } }
+.action .state { animation: breathe 1.6s ease-in-out infinite; }
+
 /* ---------- Responsive ---------- */
 @container (max-width: 1100px) {
   .head { flex-wrap: wrap; }
@@ -456,5 +690,8 @@ details.raw pre {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .fx { opacity: .7; }
+  .ripple, .orb, .scan2d, .scene .rain, .scene .current, .scene .hw { display: none; }
+  .scene .airflow { opacity: calc(var(--cool) * .6); }
+  .scene .airflow .air { display: inline; stroke-dasharray: none; }
 }
 `;
