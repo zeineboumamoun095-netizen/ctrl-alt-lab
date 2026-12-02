@@ -1,5 +1,9 @@
 name: Deploy to GitHub Pages
 
+# Le site publié = index.html + app/ (version compilée, versionnée dans le dépôt).
+# Il fonctionne donc aussi avec la source Pages « Deploy from a branch » ;
+# ce workflow sert quand la source est « GitHub Actions » (il recompile app/ avant de publier).
+
 on:
   push:
     branches: [main]
@@ -25,9 +29,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Assemble site
+        run: mkdir _site && cp index.html _site/ && cp -r app _site/app
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: _site
 
   deploy:
     needs: build

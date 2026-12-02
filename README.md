@@ -12,7 +12,7 @@ Dossier de préparation pour le défi **« Ctrl+Alt+Lab : donnez vie à un objet
 npm install          # une seule fois
 npm run dev          # site de démonstration : http://localhost:5173
 npm test             # 15 tests du moteur (déterminisme, scénarios, capteur menteur…)
-npm run build        # site statique dans dist/
+npm run build        # version compilée dans app/ : à lancer et commiter avant chaque push (GitHub Pages la sert telle quelle)
 npm run build:lib    # dossier dist-lib/ à copier dans le site du sujet (la 3D y est un fichier à part)
 ```
 

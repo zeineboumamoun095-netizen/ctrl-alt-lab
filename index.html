@@ -33,6 +33,13 @@
       </div>
       <et-si-twin></et-si-twin>
     </main>
-    <script type="module" src="/src/index.ts"></script>
+    <!--
+      En local (npm run dev) : le code source, compilé à la volée par Vite.
+      En ligne (GitHub Pages sert les fichiers tels quels) : la version compilée du dossier app/ (npm run build:site).
+    -->
+    <script type="module">
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && !new URLSearchParams(location.search).has('build');
+      import(local ? '/src/index.ts' : './app/et-si.js');
+    </script>
   </body>
 </html>
