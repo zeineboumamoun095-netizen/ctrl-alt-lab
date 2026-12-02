@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "et-si": {
-      "command": "node",
-      "args": ["--import", "tsx", "mcp/server.ts"]
-    }
-  }
-}
