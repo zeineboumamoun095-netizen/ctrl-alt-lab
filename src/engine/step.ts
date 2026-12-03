@@ -1,4 +1,4 @@
-import type { MissionPack } from '../mission/schema';
+import { profileAt, timeOfDay, type MissionPack } from '../mission/schema';
 import { getAction } from './actions';
 import { gauss, rand } from './rng';
 import { changeOverMinute, computeLevel, evaluateRules } from './rules';
@@ -36,15 +36,29 @@ function stepWorld(s: SimState, pack: MissionPack, dt: number) {
   for (const c of s.causes) {
     for (const e of pack.causes[c]?.effects ?? []) rate[e.target] = (rate[e.target] ?? 0) + e.rate;
   }
+  const tod = timeOfDay(pack, s.t);
+  const prevTod = timeOfDay(pack, s.t - dt);
   const next: Record<string, number> = {};
   for (const [k, def] of Object.entries(pack.world)) {
     const x = s.world[k];
-    let d = ((rest[k] ?? def.rest) - x) / def.tau + (rate[k] ?? 0);
-    for (const c of def.couplings ?? []) {
-      // Seul l'excès de la grandeur source au-dessus de son équilibre nominal a une influence.
-      d += c.k * Math.max(0, s.world[c.from] - pack.world[c.from].rest);
+    // Équilibre du moment : action en cours, sinon cycle quotidien, sinon valeur nominale.
+    let eq = rest[k] ?? (def.profile ? profileAt(def.profile, tod) : def.rest);
+    if (def.wander) {
+      // Ornstein-Uhlenbeck : l'écart revient vers 0 en `tauS`, son écart type stationnaire vaut `sigma`.
+      const w = def.wander;
+      const cur = s.wander[k] ?? 0;
+      s.wander[k] = cur - (cur / w.tauS) * dt + w.sigma * Math.sqrt((2 * dt) / w.tauS) * gauss(s);
+      eq += s.wander[k] * (w.relative ? Math.max(0, eq) / (def.rest || 1) : 1);
     }
-    next[k] = clamp(x + d * dt, def.min, def.max);
+    let d = (eq - x) / def.tau + (rate[k] ?? 0);
+    for (const c of def.couplings ?? []) {
+      // Par défaut, seul l'excès de la grandeur source au-dessus de son équilibre nominal a une influence.
+      d += c.k * (c.raw ? s.world[c.from] : Math.max(0, s.world[c.from] - pack.world[c.from].rest));
+    }
+    let v = clamp(x + d * dt, def.min, def.max);
+    const r = def.dailyReset;
+    if (r && (prevTod < tod ? prevTod < r.atS && r.atS <= tod : r.atS > prevTod || r.atS <= tod)) v = r.value;
+    next[k] = v;
   }
   s.world = next;
 }
@@ -53,7 +67,7 @@ function stepSensors(s: SimState, pack: MissionPack, dt: number, ev: SimEvent[])
   for (const [k, def] of Object.entries(pack.sensors)) {
     const st = s.sensors[k];
     st.lagged += (s.world[def.measures] - st.lagged) * Math.min(1, dt / def.lagS);
-    if (st.fault !== 'stuck') st.value = st.lagged + st.bias + def.noise * gauss(s);
+    if (st.fault !== 'stuck') st.value = clamp(st.lagged + st.bias + def.noise * gauss(s), def.min, def.max);
   }
 
   if (s.t < s.nextHistT) return;
@@ -67,7 +81,9 @@ function stepSensors(s: SimState, pack: MissionPack, dt: number, ev: SimEvent[])
 
     const h = st.hist;
     let reason = '';
-    if (def.noise > 0 && h.length >= FROZEN_SAMPLES && h.slice(-FROZEN_SAMPLES).every((v) => v === h[h.length - 1])) {
+    // Une lecture plaquée sur sa borne physique (0 lx dans le noir) est normale, pas un capteur figé.
+    const atBound = h.length > 0 && (h[h.length - 1] === def.min || h[h.length - 1] === def.max);
+    if (def.noise > 0 && !atBound && h.length >= FROZEN_SAMPLES && h.slice(-FROZEN_SAMPLES).every((v) => v === h[h.length - 1])) {
       reason = `valeur figée depuis ${FROZEN_SAMPLES} s alors qu’un capteur réel varie toujours un peu`;
     } else if (h.length >= 3) {
       const jump = Math.abs(h[h.length - 1] - h[h.length - 3]);
@@ -212,12 +228,53 @@ export function applyInput(s: SimState, pack: MissionPack, input: SimInput, ev: 
       }
       return;
     }
+    case 'overshoot': {
+      const o = pack.overshoot;
+      if (!o) return;
+      for (const [k, v] of Object.entries(o.set)) {
+        if (!(k in s.world)) continue;
+        s.world[k] = v;
+        for (const [sk, def] of Object.entries(pack.sensors)) {
+          if (def.measures !== k) continue;
+          const st = s.sensors[sk];
+          // Le capteur lit aussitôt la nouvelle valeur ; ce saut voulu ne doit pas le faire passer pour menteur.
+          st.lagged = v;
+          if (st.fault !== 'stuck') st.value = v + st.bias;
+          st.hist = [];
+          st.quietUntil = s.t + 5 * def.lagS + 3;
+        }
+      }
+      for (const c of o.causes ?? []) {
+        if (pack.causes[c] && !s.causes.includes(c)) {
+          s.causes = [...s.causes, c];
+          ev.push({ type: 'cause.added', t: s.t, id: c });
+        }
+      }
+      // Réaction immédiate : les seuils dépassés déclenchent sans attendre leur durée minimale.
+      s.forceRulesUntil = s.t + 1;
+      ev.push({ type: 'overshoot', t: s.t });
+      return;
+    }
     case 'cancelAction':
       if (!s.applied.includes(input.id) && !s.pending.some((p) => p.action === input.id)) return;
       s.applied = s.applied.filter((a) => a !== input.id);
       s.pending = s.pending.filter((p) => p.action !== input.id);
       ev.push({ type: 'action.cancelled', t: s.t, id: input.id });
       return;
+  }
+}
+
+/** Réflexes de l'objet : une alerte restée sans réponse humaine déclenche l'action prévue par la règle. */
+function runReflexes(s: SimState, pack: MissionPack, ev: SimEvent[]) {
+  for (const rule of pack.rules) {
+    if (!rule.auto) continue;
+    const st = s.alerts[rule.id];
+    if (!st?.active || st.autoDone || s.t - st.since < rule.auto.afterS) continue;
+    st.autoDone = true;
+    const human = [...(rule.decisions ?? []), ...rule.recommend].filter((a) => a !== 'wait');
+    if (human.some((a) => s.applied.includes(a) || s.pending.some((p) => p.action === a))) continue;
+    ev.push({ type: 'action.auto', t: s.t, id: rule.auto.action, rule: rule.id, afterS: rule.auto.afterS });
+    applyInput(s, pack, { type: 'action', id: rule.auto.action }, ev);
   }
 }
 
@@ -237,13 +294,14 @@ export function step(s: SimState, pack: MissionPack, ev: SimEvent[]) {
   stepWorld(s, pack, dt);
   stepSensors(s, pack, dt, ev);
   evaluateRules(s, pack, ev);
+  runReflexes(s, pack, ev);
 
   const level = computeLevel(s, pack);
   if (level !== s.level) {
     ev.push({ type: 'state.changed', t: s.t, from: s.level, to: level });
     s.level = level;
-    // L'objet réagit tout de suite : il émet dès le prochain pas si son rythme doit accélérer.
-    s.nextTxT = Math.min(s.nextTxT, s.t + pack.device.txPeriodS[level]);
+    // L'objet réagit tout de suite : un changement d'état part par radio sans attendre la prochaine émission prévue.
+    s.nextTxT = Math.min(s.nextTxT, s.t);
   }
 
   stepDevice(s, pack, dt, ev);

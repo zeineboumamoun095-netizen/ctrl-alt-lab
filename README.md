@@ -11,7 +11,7 @@ Dossier de préparation pour le défi **« Ctrl+Alt+Lab : donnez vie à un objet
 ```bash
 npm install          # une seule fois
 npm run dev          # site de démonstration : http://localhost:5173
-npm test             # 15 tests du moteur (déterminisme, scénarios, capteur menteur…)
+npm test             # 25 tests : moteur (déterminisme, capteur menteur…) et pack du Gardien de vitrine
 npm run build        # version compilée dans app/ : à lancer et commiter avant chaque push (GitHub Pages la sert telle quelle)
 npm run build:lib    # dossier dist-lib/ à copier dans le site du sujet (la 3D y est un fichier à part)
 ```
@@ -38,7 +38,19 @@ Les couleurs se règlent avec les tokens CSS `--twin-*` sur la balise.
 - Responsive (ordinateur et téléphone), thème clair et sombre, `prefers-reduced-motion`, annonces `aria-live`.
 - API pour le site hôte : événements, `getContext()`, `request('fork', …)`, `highlight()`.
 
-**Pas encore fait** : le pack lié au sujet national (au lancement de la Nuit).
+## L'objet de la Nuit : le Gardien de vitrine
+
+Pack [src/mission/vitrine.ts](src/mission/vitrine.ts), chargé par défaut. Sujet retenu : le musée des réussites de l'Humanité.
+
+- **Ce que c'est** : une balise de conservation LoRa posée dans la vitrine 07 de la salle 3, à côté d'un tirage papier original sensible à la lumière.
+- **Ce qu'il mesure** : la lumière sur la pièce (lx), la dose reçue depuis le matin (lx·h), la température et l'humidité dans la vitrine.
+- **Pourquoi** : la lumière décolore le papier de façon irréversible et cumulative ; la chaleur et l'air sec le font gondoler.
+- **Données** : horloge du musée (départ 10 h 30), spots allumés de 9 h 45 à 18 h, jour par la verrière l'après-midi, passages nuageux (dérive lente aléatoire), couplages physiques (soleil → chaleur → air plus sec dans la vitrine fermée), dose remise à zéro chaque matin.
+- **Seuils** : 120 lx (incident), 250 lx (critique), pente de lumière, budget de 500 lx·h par jour, 24 °C, humidité sous 42 % ou au-dessus de 57 % / 62 %.
+- **Réactions** : alertes avec hystérésis, émission radio immédiate à chaque changement d'état, moment de bascule, et **réflexe automatique** : sans réponse 3 min après le passage en critique, le Gardien ferme lui-même le volet.
+- **Bouton « Simuler un dépassement »** : 340 lx d'un coup sur la pièce ; le seuil réagit sans attendre sa durée minimale.
+
+Ajouts génériques du moteur (utilisables par n'importe quel pack) : `profile` (cycle quotidien), `wander` (dérive d'Ornstein-Uhlenbeck), `dailyReset`, couplage `raw`, bornes de capteur, `rule.auto`, `overshoot`, `sim.clockStartS`.
 
 ## Le projet en une phrase
 

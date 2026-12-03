@@ -15,7 +15,7 @@ export type TwinEvent =
 
 export interface LogEntry {
   t: number;
-  kind: 'alert' | 'clear' | 'decision' | 'action' | 'cause' | 'suspect' | 'state' | 'fork';
+  kind: 'alert' | 'clear' | 'decision' | 'action' | 'cause' | 'suspect' | 'state' | 'fork' | 'auto' | 'overshoot';
   level?: Level;
   text: string;
 }
@@ -132,6 +132,13 @@ export class TwinRuntime {
       this.slowMo = false;
     }
     this.dispatch(ev);
+  }
+
+  /** Bouton « Simuler un dépassement » : le seuil est franchi tout de suite, l'objet réagit aussitôt. */
+  overshoot() {
+    if (!this.pack.overshoot) return;
+    this.paused = false;
+    this.input({ type: 'overshoot' });
   }
 
   dismissDecision() {
@@ -263,6 +270,14 @@ export class TwinRuntime {
           break;
         case 'action.cancelled':
           this.pushLog({ t: e.t, kind: 'action', text: `Action arrêtée : ${actionLabel(p, e.id)}` });
+          break;
+        case 'action.auto':
+          this.pushLog({ t: e.t, kind: 'auto', level: 'critical', text: `Réflexe automatique : ${actionLabel(p, e.id)} (aucune réponse depuis ${Math.round(e.afterS / 60)} min)` });
+          this.pendingDecision = null;
+          this.slowMo = false;
+          break;
+        case 'overshoot':
+          this.pushLog({ t: e.t, kind: 'overshoot', level: 'critical', text: `Dépassement simulé : ${p.overshoot?.label ?? ''}` });
           break;
         default:
           break;

@@ -1,6 +1,7 @@
-import { E as i, T as t, n as e } from "./index-BxSk0gRk.js";
+import { E as n, T as t, n as e, v as r } from "./index-B-OT1q-Z.js";
 export {
-  i as EtSiTwin,
+  n as EtSiTwin,
   t as TwinRuntime,
-  e as neutralPack
+  e as neutralPack,
+  r as vitrinePack
 };

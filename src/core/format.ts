@@ -20,3 +20,15 @@ export function fmtClock(t: number): string {
 export function fmtNumber(v: number, decimals = 0): string {
   return v.toLocaleString('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
+
+/** Heure de la journée (« 14:05:32 », ou « 14:05 » sans les secondes) à partir de secondes depuis minuit du jour 1. */
+export function fmtTimeOfDay(secondsSinceMidnight: number, withSeconds = true): string {
+  const s = Math.floor(secondsSinceMidnight);
+  const day = Math.floor(s / 86400);
+  const r = ((s % 86400) + 86400) % 86400;
+  const hh = String(Math.floor(r / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((r % 3600) / 60)).padStart(2, '0');
+  const ss = String(r % 60).padStart(2, '0');
+  const t = withSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+  return day > 0 && withSeconds ? `J+${day} ${t}` : t;
+}

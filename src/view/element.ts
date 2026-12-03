@@ -1,9 +1,9 @@
 import { LEVEL_RANK, type Level, type MissionPack } from '../mission/schema';
-import { neutralPack } from '../mission/neutral';
+import { vitrinePack } from '../mission/vitrine';
 import { actionLabel, getAction } from '../engine/actions';
 import { betterOf, type ForkResult } from '../engine/fork';
 import { TwinRuntime, type TwinContext, type TwinEvent } from '../core/runtime';
-import { fmtClock, fmtDuration, fmtNumber } from '../core/format';
+import { fmtClock, fmtDuration, fmtNumber, fmtTimeOfDay } from '../core/format';
 import { drawFuture, drawSpark, drawTimeline, readPalette, type Palette } from './charts';
 import { iconSvg, LEVEL_ICON, LEVEL_TEXT } from './icons';
 import { Scene, esc } from './scene';
@@ -40,7 +40,7 @@ function store(key: string, value?: string): string | null {
  * Chaque événement est aussi publié en DOM : `twin-event` (detail = événement).
  */
 export class EtSiTwin extends HTMLElement {
-  private _pack: MissionPack = neutralPack;
+  private _pack: MissionPack = vitrinePack;
   private rt!: TwinRuntime;
   private scene!: TwinView;
   private viewMode: ViewMode = '2d';
@@ -161,6 +161,13 @@ export class EtSiTwin extends HTMLElement {
     this.raf = requestAnimationFrame(loop);
   }
 
+  /** Heure affichée : heure du musée si le pack en a une, sinon temps écoulé (T+). */
+  private clk(t: number, short = false): string {
+    const start = this._pack.sim.clockStartS;
+    if (start === undefined) return short ? fmtClock(t).slice(2) : fmtClock(t);
+    return fmtTimeOfDay(start + t, !short);
+  }
+
   private $<T extends Element = HTMLElement>(sel: string): T {
     return this.root.querySelector(sel) as T;
   }
@@ -207,6 +214,15 @@ export class EtSiTwin extends HTMLElement {
         <section class="palette" aria-label="Perturbations à poser dans la scène">
           <h3>Perturber</h3>
           ${chips}
+          ${
+            p.overshoot
+              ? `<h3 class="ov-h">Tester le seuil</h3>
+          <button class="overshoot" id="overshootBtn" title="${esc(p.overshoot.hint)}">
+            <span class="ic">${iconSvg('critical', 20)}</span>Simuler un dépassement
+            <small>${esc(p.overshoot.label)}</small>
+          </button>`
+              : ''
+          }
         </section>
 
         <section class="stage" id="stage" aria-label="Scène du jumeau numérique">
@@ -351,6 +367,11 @@ export class EtSiTwin extends HTMLElement {
       this.sig = {};
     });
     this.$('#guideBtn').addEventListener('click', () => this.setGuide(0));
+    this.root.querySelector('#overshootBtn')?.addEventListener('click', () => {
+      if (this.forkOpen) this.closeFork(false);
+      this.rt.overshoot();
+      this.renderControls();
+    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
       b.addEventListener('click', () => {
         const mode = b.dataset.view as ViewMode;
@@ -369,7 +390,7 @@ export class EtSiTwin extends HTMLElement {
       const v = Number(scrub.value);
       cursor.style.display = 'block';
       cursor.style.left = `${((v - min) / Math.max(max - min, 1)) * 100}%`;
-      cursor.querySelector('b')!.textContent = fmtClock(v);
+      cursor.querySelector('b')!.textContent = this.clk(v);
     };
     scrub.addEventListener('pointerdown', () => (this.scrubbing = true));
     scrub.addEventListener('focus', () => (this.scrubbing = true));
@@ -540,6 +561,18 @@ export class EtSiTwin extends HTMLElement {
       case 'cause.added':
         this.inject(e.id);
         break;
+      case 'overshoot': {
+        this.announce(`Dépassement simulé : ${this._pack.overshoot?.label ?? ''}.`, true);
+        if (this.reduced) break;
+        const st = this.$('#stage');
+        st.classList.remove('impact');
+        void st.offsetWidth;
+        st.classList.add('impact');
+        break;
+      }
+      case 'action.auto':
+        this.announce(`Réflexe automatique de l’objet : ${actionLabel(this._pack, e.id)}.`, true);
+        break;
       case 'state.changed': {
         if (this.reduced) break;
         const st = this.$('#stage');
@@ -604,7 +637,7 @@ export class EtSiTwin extends HTMLElement {
     const now = performance.now();
     const dt = Math.min((now - (this.lastFast || now)) / 1000, 0.1);
     this.lastFast = now;
-    this.$('#clock').innerHTML = `<b>${fmtClock(s.t)}</b>`;
+    this.$('#clock').innerHTML = `<b>${this.clk(s.t)}</b>`;
     const stage = this.$('#stage');
     stage.classList.toggle('slow', this.rt.slowMo);
     stage.dataset.level = s.level;
@@ -748,7 +781,7 @@ export class EtSiTwin extends HTMLElement {
     this.$('#log').innerHTML = log
       .slice(-40)
       .reverse()
-      .map((l, i) => `<li${i < fresh ? ' class="fresh"' : ''}><time>${fmtClock(l.t).slice(2)}</time><span class="k-${l.kind}${l.level ? ` l-${l.level}` : ''}">${esc(l.text)}</span></li>`)
+      .map((l, i) => `<li${i < fresh ? ' class="fresh"' : ''}><time>${this.clk(l.t, true)}</time><span class="k-${l.kind}${l.level ? ` l-${l.level}` : ''}">${esc(l.text)}</span></li>`)
       .join('');
   }
 
@@ -761,7 +794,7 @@ export class EtSiTwin extends HTMLElement {
       scrub.min = String(Math.floor(from));
       scrub.max = String(Math.ceil(to));
       scrub.value = String(Math.floor(s.t));
-      scrub.setAttribute('aria-valuetext', fmtClock(s.t));
+      scrub.setAttribute('aria-valuetext', this.clk(s.t));
     }
     const marks = this.rt.log.map((l) => ({ t: l.t, kind: l.kind }));
     drawTimeline(this.$<HTMLCanvasElement>('.track canvas'), this.rt.levelTrack, marks, from, to, this.pal);
@@ -888,7 +921,7 @@ export class EtSiTwin extends HTMLElement {
     box.innerHTML = `${split}
       <div class="fork-head">
         <div>
-          <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${fmtClock(r.t0)}</h3>
+          <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${this.clk(r.t0)}</h3>
           <p>${esc(wv.label)} sur les ${fmtDuration(r.horizonS)} à venir. Le présent est en pause.</p>
         </div>
         <button class="ghost" data-fork-close>${iconSvg('close', 16)}Revenir</button>

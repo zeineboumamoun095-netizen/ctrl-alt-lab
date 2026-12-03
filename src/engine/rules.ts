@@ -30,6 +30,7 @@ function raise(s: SimState, rule: RuleDef, ev: SimEvent[]) {
   st.active = true;
   st.since = s.t;
   st.pendingSince = null;
+  st.autoDone = false;
   ev.push({ type: 'alert.raised', t: s.t, id: rule.id, level: rule.level, title: rule.title, message: rule.message, recommend: rule.recommend });
   if (rule.decisions?.length) {
     ev.push({
@@ -75,7 +76,7 @@ export function evaluateRules(s: SimState, pack: MissionPack, ev: SimEvent[]) {
       const v = sensor.value;
       on = compare(v, w);
       off = w.above !== undefined ? v < w.above - w.hysteresis : v > (w.below ?? 0) + w.hysteresis;
-      forS = w.forS;
+      forS = s.t <= s.forceRulesUntil ? 0 : w.forS;
     } else {
       const sl = slopePerMin(sensor.hist);
       on = sl !== null && sl > w.perMin;

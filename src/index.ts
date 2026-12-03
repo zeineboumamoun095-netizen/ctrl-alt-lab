@@ -10,4 +10,5 @@ export { EtSiTwin } from './view/element';
 export { TwinRuntime } from './core/runtime';
 export type { TwinEvent, TwinContext } from './core/runtime';
 export { neutralPack } from './mission/neutral';
+export { vitrinePack } from './mission/vitrine';
 export type * from './mission/schema';

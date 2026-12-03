@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Et si ? · Jumeau numérique</title>
-    <meta name="description" content="Jumeau numérique d'un objet connecté imaginaire : perturbez son environnement et comparez deux décisions avant de les prendre. Données simulées." />
+    <title>Gardien de vitrine · Jumeau numérique</title>
+    <meta name="description" content="Gardien de vitrine : jumeau numérique d'une balise de conservation qui protège une pièce fragile du musée (lumière, dose, température, humidité). Données simulées." />
     <style>
       :root { color-scheme: light dark; }
       body {
@@ -18,9 +18,14 @@
         body { background: #e9edf2; color: #111821; }
       }
       main { max-width: 1320px; margin: 0 auto; }
-      .intro { margin: 0 0 16px; max-width: 760px; }
+      .intro { margin: 0 0 16px; }
       .intro h1 { margin: 0 0 4px; font-size: 22px; }
-      .intro p { margin: 0; opacity: .75; font-size: 14.5px; }
+      .intro > p { margin: 0 0 14px; opacity: .8; font-size: 14.5px; max-width: 820px; line-height: 1.5; }
+      .id-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 0 0 12px; }
+      .id-card section { border: 1px solid rgb(128 140 160 / .3); border-radius: 12px; padding: 10px 14px; }
+      .id-card h2 { margin: 0 0 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .09em; opacity: .65; }
+      .id-card p, .id-card ol { margin: 0; font-size: 13.5px; line-height: 1.45; }
+      .id-card ol { padding-left: 18px; }
       @media (max-width: 520px) { body { padding: 12px 8px 24px; } }
     </style>
   </head>
@@ -28,8 +33,30 @@
     <main>
       <!-- Cette page simule le site du sujet national : le jumeau s'y intègre avec une seule balise. -->
       <div class="intro">
-        <h1>Défi Ctrl+Alt+Lab · objet connecté imaginaire</h1>
-        <p>Toutes les données de cette page sont simulées. Perturbe l’environnement de l’objet, puis compare deux décisions avant de choisir.</p>
+        <h1>Gardien de vitrine · le jumeau numérique</h1>
+        <p>Il manque au musée un gardien qui voit ce que l’œil ne voit pas : la dose de lumière, la chaleur et l’air sec qui abîment lentement une pièce fragile. Le Gardien de vitrine les mesure en continu, alerte au bon moment et fait comparer deux décisions avant de choisir. <b>Toutes les données de cette page sont simulées.</b></p>
+        <div class="id-card">
+          <section>
+            <h2>Ce qu’il mesure</h2>
+            <p>La lumière sur la pièce (lx) et la dose reçue depuis le matin (lx·h), la température et l’humidité dans la vitrine.</p>
+          </section>
+          <section>
+            <h2>Où il est installé</h2>
+            <p>Dans la vitrine 07 de la salle 3, à côté d’un tirage papier original, sensible à la lumière (limite usuelle : 50 lx). Balise LoRa sur pile, une mesure par minute, toutes les 5 s en cas d’alerte.</p>
+          </section>
+          <section>
+            <h2>Pourquoi il est utile</h2>
+            <p>La lumière décolore le papier de façon irréversible et cumulative ; la chaleur et l’air sec le font gondoler. Un musée ne garde ses réussites que s’il les conserve, et personne ne peut surveiller chaque vitrine en continu.</p>
+          </section>
+          <section>
+            <h2>Comment tester</h2>
+            <ol>
+              <li>Appuie sur <b>Simuler un dépassement</b> (ou pose « Rayon de soleil »).</li>
+              <li>Quand le Gardien demande quoi faire, clique sur <b>Comparer deux futurs</b>.</li>
+              <li>Applique un futur… ou n’agis pas : au bout de 3 min, le Gardien ferme lui-même le volet.</li>
+            </ol>
+          </section>
+        </div>
       </div>
       <et-si-twin></et-si-twin>
     </main>

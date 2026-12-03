@@ -26,6 +26,8 @@ export interface AlertState {
   active: boolean;
   since: number;
   pendingSince: number | null;
+  /** Le réflexe automatique de la règle a déjà joué pendant cette alerte. */
+  autoDone?: boolean;
 }
 
 /** Message radio, au format d'un vrai objet connecté (MQTT/JSON). `source: "sim"` est obligatoire. */
@@ -46,6 +48,10 @@ export interface SimState {
   rng: number;
   nextHistT: number;
   world: Record<string, number>;
+  /** Écart aléatoire lent de chaque grandeur à son équilibre (dérive naturelle). */
+  wander: Record<string, number>;
+  /** Jusqu'à cet instant, les règles de seuil réagissent sans attendre leur durée minimale (dépassement simulé). */
+  forceRulesUntil: number;
   /** Causes actives (perturbations posées par l'utilisateur). */
   causes: string[];
   /** Actions en cours (effets continus et coûts par seconde). */
@@ -73,17 +79,23 @@ export type SimEvent =
   | { type: 'packet.lost'; t: number; seq: number }
   | { type: 'cause.added' | 'cause.removed'; t: number; id: string }
   | { type: 'action.scheduled' | 'action.applied' | 'action.cancelled'; t: number; id: string }
+  | { type: 'action.auto'; t: number; id: string; rule: string; afterS: number }
+  | { type: 'overshoot'; t: number }
   | { type: 'sensor.fault'; t: number; sensor: string; kind: 'stuck' | 'spike' };
 
 export type SimInput =
   | { type: 'addCause'; id: string }
   | { type: 'removeCause'; id: string }
   | { type: 'action'; id: string }
-  | { type: 'cancelAction'; id: string };
+  | { type: 'cancelAction'; id: string }
+  | { type: 'overshoot' };
 
 export function createState(pack: MissionPack, seed = pack.sim.seed): SimState {
   const world: Record<string, number> = {};
   for (const [k, def] of Object.entries(pack.world)) world[k] = def.initial;
+
+  const wander: Record<string, number> = {};
+  for (const [k, def] of Object.entries(pack.world)) if (def.wander) wander[k] = 0;
 
   const sensors: Record<string, SensorState> = {};
   for (const [k, def] of Object.entries(pack.sensors)) {
@@ -99,6 +111,8 @@ export function createState(pack: MissionPack, seed = pack.sim.seed): SimState {
     rng: seed >>> 0,
     nextHistT: 0,
     world,
+    wander,
+    forceRulesUntil: -1,
     causes: [],
     applied: [],
     pending: [],

@@ -125,6 +125,20 @@ button { cursor: pointer; }
   width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
   background: var(--twin-surface-2); color: var(--twin-accent);
 }
+.palette .ov-h { margin-top: 10px; }
+.overshoot {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px 10px;
+  border-radius: 14px; border: 1px solid color-mix(in srgb, var(--twin-crit) 55%, var(--twin-line));
+  background: color-mix(in srgb, var(--twin-crit) 10%, var(--twin-surface)); color: var(--twin-ink);
+  font-size: 12.5px; font-weight: 700; text-align: center; transition: border-color .15s, transform .15s, background-color .15s;
+}
+.overshoot small { font-weight: 500; font-size: 11px; color: var(--twin-muted); line-height: 1.3; }
+.overshoot .ic {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--twin-crit) 18%, var(--twin-surface-2)); color: var(--twin-crit);
+}
+.overshoot:hover { border-color: var(--twin-crit); background: color-mix(in srgb, var(--twin-crit) 18%, var(--twin-surface)); transform: translateY(-1px); }
+.log .k-auto, .log .k-overshoot { color: var(--twin-crit); font-weight: 600; }
 .drag-ghost {
   position: fixed; z-index: 9999; pointer-events: none; padding: 8px 12px; border-radius: 999px;
   background: var(--twin-accent); color: var(--twin-accent-ink); font-weight: 650; font-size: 13px;
@@ -675,6 +689,8 @@ details.raw pre {
   .palette { flex-direction: row; flex-wrap: wrap; }
   .palette h3 { width: 100%; }
   .cause { flex: 1 1 90px; }
+  .overshoot { flex: 1 1 100%; flex-direction: row; justify-content: center; gap: 8px; }
+  .overshoot small { display: none; }
   .futures, .fork-actions { grid-template-columns: minmax(0, 1fr); }
   .compare { grid-template-columns: 1fr; }
   .compare .vs { text-align: center; }
