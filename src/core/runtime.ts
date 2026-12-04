@@ -1,5 +1,6 @@
 import type { Level, MissionPack } from '../mission/schema';
 import { actionLabel } from '../engine/actions';
+import { tr } from './i18n';
 import { fork, type ForkResult } from '../engine/fork';
 import { applyInput, step } from '../engine/step';
 import { batteryFraction, cloneState, createState, type SimEvent, type SimInput, type SimState, type Telemetry } from '../engine/state';
@@ -189,7 +190,7 @@ export class TwinRuntime {
     for (const k of Object.keys(this.series)) this.series[k] = this.series[k].filter((p) => p.t <= snap.t);
     this.pendingDecision = null;
     this.slowMo = false;
-    this.pushLog({ t: snap.t, kind: 'state', text: `Retour dans le temps : reprise à ${Math.round(snap.t)} s` });
+    this.pushLog({ t: snap.t, kind: 'state', text: tr('l.rewind', { n: Math.round(snap.t) }) });
     this.emit({ type: 'rewound', t: snap.t });
   }
 
@@ -242,10 +243,10 @@ export class TwinRuntime {
           break;
         case 'alert.raised':
           this.alertInfo.set(e.id, { title: e.title, message: e.message, recommend: e.recommend });
-          this.pushLog({ t: e.t, kind: 'alert', level: e.level, text: `${e.title} : ${e.message}` });
+          this.pushLog({ t: e.t, kind: 'alert', level: e.level, text: tr('l.alert', { t: e.title, m: e.message }) });
           break;
         case 'alert.cleared':
-          this.pushLog({ t: e.t, kind: 'clear', text: `Fin d’alerte : ${e.title}` });
+          this.pushLog({ t: e.t, kind: 'clear', text: tr('l.clear', { t: e.title }) });
           if (this.pendingDecision?.alertId === e.id) {
             this.pendingDecision = null;
             this.slowMo = false;
@@ -254,30 +255,30 @@ export class TwinRuntime {
         case 'decision.requested':
           this.pendingDecision = { alertId: e.alertId, title: e.title, message: e.message, options: e.options, recommended: e.recommended };
           this.slowMo = true;
-          this.pushLog({ t: e.t, kind: 'decision', text: `Décision demandée : ${e.title}` });
+          this.pushLog({ t: e.t, kind: 'decision', text: tr('l.decision', { t: e.title }) });
           break;
         case 'cause.added':
-          this.pushLog({ t: e.t, kind: 'cause', text: `Perturbation : ${p.causes[e.id]?.label ?? e.id}` });
+          this.pushLog({ t: e.t, kind: 'cause', text: tr('l.cause', { c: p.causes[e.id]?.label ?? e.id }) });
           break;
         case 'cause.removed':
-          this.pushLog({ t: e.t, kind: 'cause', text: `Perturbation supprimée : ${p.causes[e.id]?.label ?? e.id}` });
+          this.pushLog({ t: e.t, kind: 'cause', text: tr('l.causeOff', { c: p.causes[e.id]?.label ?? e.id }) });
           break;
         case 'action.scheduled':
-          this.pushLog({ t: e.t, kind: 'action', text: `Action lancée : ${actionLabel(p, e.id)} (effet différé)` });
+          this.pushLog({ t: e.t, kind: 'action', text: tr('l.scheduled', { a: actionLabel(p, e.id) }) });
           break;
         case 'action.applied':
-          this.pushLog({ t: e.t, kind: 'action', text: `Action : ${actionLabel(p, e.id)}` });
+          this.pushLog({ t: e.t, kind: 'action', text: tr('l.action', { a: actionLabel(p, e.id) }) });
           break;
         case 'action.cancelled':
-          this.pushLog({ t: e.t, kind: 'action', text: `Action arrêtée : ${actionLabel(p, e.id)}` });
+          this.pushLog({ t: e.t, kind: 'action', text: tr('l.cancel', { a: actionLabel(p, e.id) }) });
           break;
         case 'action.auto':
-          this.pushLog({ t: e.t, kind: 'auto', level: 'critical', text: `Réflexe automatique : ${actionLabel(p, e.id)} (aucune réponse depuis ${Math.round(e.afterS / 60)} min)` });
+          this.pushLog({ t: e.t, kind: 'auto', level: 'critical', text: tr('l.auto', { a: actionLabel(p, e.id), n: Math.round(e.afterS / 60) }) });
           this.pendingDecision = null;
           this.slowMo = false;
           break;
         case 'overshoot':
-          this.pushLog({ t: e.t, kind: 'overshoot', level: 'critical', text: `Dépassement simulé : ${p.overshoot?.label ?? ''}` });
+          this.pushLog({ t: e.t, kind: 'overshoot', level: 'critical', text: tr('l.overshoot', { c: p.overshoot?.label ?? '' }) });
           break;
         default:
           break;

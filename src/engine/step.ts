@@ -1,5 +1,6 @@
 import { profileAt, timeOfDay, type MissionPack } from '../mission/schema';
 import { getAction } from './actions';
+import { tr } from '../core/i18n';
 import { gauss, rand } from './rng';
 import { changeOverMinute, computeLevel, evaluateRules } from './rules';
 import { batteryFraction, type SimEvent, type SimInput, type SimState } from './state';
@@ -84,11 +85,11 @@ function stepSensors(s: SimState, pack: MissionPack, dt: number, ev: SimEvent[])
     // Une lecture plaquée sur sa borne physique (0 lx dans le noir) est normale, pas un capteur figé.
     const atBound = h.length > 0 && (h[h.length - 1] === def.min || h[h.length - 1] === def.max);
     if (def.noise > 0 && !atBound && h.length >= FROZEN_SAMPLES && h.slice(-FROZEN_SAMPLES).every((v) => v === h[h.length - 1])) {
-      reason = `valeur figée depuis ${FROZEN_SAMPLES} s alors qu’un capteur réel varie toujours un peu`;
+      reason = tr('e.frozen', { n: FROZEN_SAMPLES });
     } else if (h.length >= 3) {
       const jump = Math.abs(h[h.length - 1] - h[h.length - 3]);
       if (jump > def.plausibleRatePerS * 2 + 8 * def.noise) {
-        reason = `saut de ${jump.toFixed(def.decimals)} ${def.unit} en 2 s, physiquement impossible`;
+        reason = tr('e.jump', { v: jump.toFixed(def.decimals), u: def.unit });
       }
     }
     if (!reason) continue;
@@ -105,10 +106,10 @@ function stepSensors(s: SimState, pack: MissionPack, dt: number, ev: SimEvent[])
     ev.push({ type: 'sensor.suspect', t: s.t, sensor: k, reason, peersCalm });
 
     const id = `suspect:${k}`;
-    const title = `Capteur ${def.label.toLowerCase()} suspect`;
+    const title = tr('e.suspect', { s: def.label.toLowerCase() });
     const message = peersCalm
-      ? `${reason[0].toUpperCase()}${reason.slice(1)}. Les autres capteurs sont calmes : panne capteur probable, pas un vrai danger.`
-      : `${reason[0].toUpperCase()}${reason.slice(1)}. D’autres mesures bougent aussi : à vérifier sur place.`;
+      ? tr('e.peersCalm', { r: reason })
+      : tr('e.peersMove', { r: reason });
     s.alerts[id] = { active: true, since: s.t, pendingSince: null };
     const options = [`recalibrate:${k}`, 'wait'];
     ev.push({ type: 'alert.raised', t: s.t, id, level: 'incident', title, message, recommend: options });

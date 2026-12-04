@@ -5,17 +5,37 @@ import { betterOf, type ForkResult } from '../engine/fork';
 import { TwinRuntime, type TwinContext, type TwinEvent } from '../core/runtime';
 import { fmtClock, fmtDuration, fmtNumber, fmtTimeOfDay } from '../core/format';
 import { drawFuture, drawSpark, drawTimeline, readPalette, type Palette } from './charts';
-import { iconSvg, LEVEL_ICON, LEVEL_TEXT } from './icons';
+import { iconSvg, LEVEL_ICON } from './icons';
 import { Scene, esc } from './scene';
 import { styles } from './styles';
 import type { TwinView } from './view';
+import { Sound } from './sound';
+import { isRtl, setLang, tr } from '../core/i18n';
+import { localizePack } from '../mission/localize';
+import '../mission/vitrine.i18n';
+
+const lvlText = (l: Level | 'recover') => tr(`lvl.${l}`);
 
 type ViewMode = '2d' | '3d';
-const VIEW_KEY = 'et-si.view';
+/** Clé renouvelée : un ancien choix « 2D » mémorisé n'empêche plus la 3D de s'ouvrir par défaut. */
+const VIEW_KEY = 'et-si.view.v2';
 
 const SPEEDS = [1, 10, 60];
 const GUIDE_KEY = 'et-si.guide';
 const SLOW_RENDER_MS = 200;
+const SOUND_KEY = 'et-si.sound';
+/** Durée d'affichage de l'état « Récupération » après le retour au calme (ms réelles). */
+const RECOVER_MS = 7000;
+/** L'objet sonne tant que le risque dure : souvent en danger, de temps en temps en vigilance (ms réelles). */
+const ALARM_EVERY_MS: Partial<Record<Level, number>> = { critical: 2200, incident: 9000 };
+/** Élément du composant mis en évidence par une étape du guide. */
+const GUIDE_TARGETS: Record<string, string> = {
+  overshoot: '#overshootBtn',
+  measures: '#measCard',
+  compare: '[data-compare]',
+  timeline: '.timeline',
+  speed: '.speed',
+};
 
 function store(key: string, value?: string): string | null {
   try {
@@ -36,7 +56,9 @@ function store(key: string, value?: string): string | null {
  *   el.getContext()              instantané lisible de la situation
  *   el.request('fork', [a, b])   ouvrir la comparaison de deux décisions
  *   el.request('action', id)     proposer une action : la met en évidence, l'utilisateur confirme lui-même
+ *   el.request('overshoot')      « Simuler un dépassement » (si le pack le prévoit)
  *   el.highlight(target)         'led' | 'sensor:<id>' | 'cause:<id>'
+ * Attributs : lang="fr|en|ar" (langue, arabe de droite à gauche), theme="light|dark" (relit la palette).
  * Chaque événement est aussi publié en DOM : `twin-event` (detail = événement).
  */
 export class EtSiTwin extends HTMLElement {
@@ -62,6 +84,16 @@ export class EtSiTwin extends HTMLElement {
   private lastFast = 0;
   private slowShown = false;
   private alertIds = new Set<string>();
+  private sound = new Sound(store(SOUND_KEY) === 'off');
+  /** Fin de l'état « Récupération » affiché après une alerte (horloge réelle). */
+  private recoverUntil = 0;
+  /** Prochain signal sonore de l'alarme (horloge réelle). */
+  private nextBeep = 0;
+  private unlockOnPage: (() => void) | null = null;
+  /** Écouteurs posés une seule fois sur la racine (le contenu, lui, peut être reconstruit). */
+  private rootBound = false;
+  /** Dernière comparaison affichée : redessinée si la langue ou le thème change pendant qu'elle est ouverte. */
+  private lastFork: ForkResult | null = null;
 
   constructor() {
     super();
@@ -69,7 +101,7 @@ export class EtSiTwin extends HTMLElement {
   }
 
   static get observedAttributes() {
-    return ['seed'];
+    return ['seed', 'lang', 'theme'];
   }
 
   get pack() {
@@ -89,10 +121,58 @@ export class EtSiTwin extends HTMLElement {
     cancelAnimationFrame(this.raf);
     this.unsub?.();
     this.scene?.dispose();
+    this.sound.dispose();
+    if (this.unlockOnPage) {
+      removeEventListener('pointerdown', this.unlockOnPage, { capture: true });
+      removeEventListener('keydown', this.unlockOnPage, { capture: true });
+      this.unlockOnPage = null;
+    }
   }
 
-  attributeChangedCallback() {
-    if (this.isConnected) this.mount();
+  attributeChangedCallback(name: string, old: string | null, value: string | null) {
+    if (!this.isConnected || old === value) return;
+    if (name === 'seed') this.mount();
+    else if (this.rt) this.refresh(name === 'theme');
+  }
+
+  /** Langue de l'attribut lang (ou de la page) : appliquée au moteur et aux textes du pack. */
+  private applyLang() {
+    const lang = setLang(this.getAttribute('lang') ?? document.documentElement.lang);
+    localizePack(this._pack, lang);
+  }
+
+  /**
+   * Changement de langue ou de thème : l'interface et la vue sont reconstruites, la simulation continue
+   * sans interruption (même état, même historique, même guide).
+   */
+  private refresh(theme: boolean) {
+    if (!theme) this.applyLang();
+    const forkWas = this.forkOpen ? this.lastFork : null;
+    this.sig = {};
+    this.shownMeas = {};
+    this.render();
+    this.setGuide(this.guideIdx);
+    if (forkWas) this.renderFork(forkWas, true);
+    void this.rebuildView();
+  }
+
+  /** Nouvelle vue du même mode, sans transition (libellés et couleurs à jour). */
+  private async rebuildView() {
+    const token = ++this.viewToken;
+    let next: TwinView;
+    if (this.viewMode === '3d') {
+      const v = await this.make3D(token);
+      if (!v) return;
+      next = v;
+    } else {
+      next = this.make2D();
+    }
+    const old = this.scene;
+    this.scene = next;
+    this.$('#view').prepend(next.el);
+    this.slowShown = false;
+    old.dispose();
+    this.renderViewSwitch();
   }
 
   // ---------------------------------------------------------------- API publique
@@ -105,7 +185,14 @@ export class EtSiTwin extends HTMLElement {
     return this.rt.getContext();
   }
 
-  request(kind: 'fork' | 'action', arg: string | [string, string]) {
+  request(kind: 'fork' | 'action' | 'overshoot', arg?: string | [string, string]) {
+    if (kind === 'overshoot') {
+      this.sound.unlock();
+      if (this.forkOpen) this.closeFork(false);
+      this.rt.overshoot();
+      this.renderControls();
+      return;
+    }
     if (kind === 'fork' && Array.isArray(arg)) this.openFork(arg[0], arg[1]);
     if (kind === 'action' && typeof arg === 'string') {
       const btn = this.root.querySelector<HTMLButtonElement>(`[data-act="${CSS.escape(arg)}"]`);
@@ -124,6 +211,7 @@ export class EtSiTwin extends HTMLElement {
     cancelAnimationFrame(this.raf);
     this.unsub?.();
     this.scene?.dispose();
+    this.applyLang();
     const seedAttr = Number(this.getAttribute('seed'));
     this.rt = new TwinRuntime(this._pack, Number.isFinite(seedAttr) && this.hasAttribute('seed') ? seedAttr : undefined);
     this.scene = this.make2D();
@@ -142,9 +230,9 @@ export class EtSiTwin extends HTMLElement {
     this.unsub = this.rt.on((e) => this.onEvent(e));
     const saved = store(GUIDE_KEY);
     this.setGuide(saved === 'done' ? -1 : 0);
-    // 3D par défaut sur grand écran ; 2D sur téléphone et si l'utilisateur préfère réduire les animations.
+    // 3D par défaut sur tous les écrans (la 2D reste disponible, et prend le relais si WebGL manque).
     const pref = store(VIEW_KEY) as ViewMode | null;
-    const want: ViewMode = pref ?? (!this.reduced && this.clientWidth >= 760 ? '3d' : '2d');
+    const want: ViewMode = pref ?? '3d';
     if (want === '3d') void this.setView('3d');
     else this.renderViewSwitch();
     this.lastFrame = performance.now();
@@ -192,43 +280,45 @@ export class EtSiTwin extends HTMLElement {
       )
       .join('');
 
+    const dir = isRtl() ? 'rtl' : 'ltr';
     this.root.innerHTML = `
       <style>${styles}</style>
-      <div class="app" part="app">
+      <div class="app" part="app" dir="${dir}">
         <header class="head">
           <div class="brand">
             <div class="mark">${iconSvg('fork', 22)}</div>
-            <div><h2>Et si ?</h2><p>${esc(p.meta.objectName)} · ${esc(p.meta.tagline)}</p></div>
+            <div><h2>${tr('brand')}</h2><p>${esc(p.meta.objectName)} · ${esc(p.meta.tagline)}</p></div>
           </div>
-          <span class="pill lvl-normal" id="level" role="status" aria-label="État de l’objet"></span>
-          <span class="sim-badge" title="Toutes les mesures affichées sont simulées : aucun matériel n’est connecté.">SIMULÉ</span>
-          <span class="clock" id="clock" aria-label="Temps simulé"></span>
-          <div class="speed" role="group" aria-label="Vitesse de la simulation">
+          <span class="pill lvl-normal" id="level" role="status" aria-label="${tr('levelAria')}"></span>
+          <span class="sim-badge" title="${tr('simTitle')}">${tr('sim')}</span>
+          <span class="clock" id="clock" aria-label="${tr('clockAria')}"></span>
+          <div class="speed" role="group" aria-label="${tr('speedAria')}">
             <button id="play"></button>
-            ${SPEEDS.map((s) => `<button data-speed="${s}" aria-pressed="false" aria-label="Vitesse fois ${s}">×${s}</button>`).join('')}
+            ${SPEEDS.map((s) => `<button data-speed="${s}" aria-pressed="false" aria-label="${tr('speedX', { n: s })}">×${s}</button>`).join('')}
           </div>
-          <button class="ghost" id="guideBtn">${iconSvg('question', 16)}Guide</button>
-          <button class="ghost" id="resetBtn">${iconSvg('reset', 16)}Recommencer</button>
+          <button class="ghost icon-only" id="soundBtn"></button>
+          <button class="ghost" id="guideBtn" title="${tr('guideTitle')}">${iconSvg('question', 16)}<span class="bl">${tr('guide')}</span></button>
+          <button class="ghost" id="resetBtn">${iconSvg('reset', 16)}<span class="bl">${tr('reset')}</span></button>
         </header>
 
-        <section class="palette" aria-label="Perturbations à poser dans la scène">
-          <h3>Perturber</h3>
+        <section class="palette" aria-label="${tr('paletteAria')}">
+          <h3>${tr('perturb')}</h3>
           ${chips}
           ${
             p.overshoot
-              ? `<h3 class="ov-h">Tester le seuil</h3>
+              ? `<h3 class="ov-h">${tr('testThreshold')}</h3>
           <button class="overshoot" id="overshootBtn" title="${esc(p.overshoot.hint)}">
-            <span class="ic">${iconSvg('critical', 20)}</span>Simuler un dépassement
+            <span class="ic">${iconSvg('critical', 20)}</span>${tr('overshoot')}
             <small>${esc(p.overshoot.label)}</small>
           </button>`
               : ''
           }
         </section>
 
-        <section class="stage" id="stage" aria-label="Scène du jumeau numérique">
+        <section class="stage" id="stage" aria-label="${tr('stageAria')}">
           <div class="guide" id="guide" hidden></div>
-          <div class="view" id="view">
-            <div class="vswitch" role="group" aria-label="Représentation de l’objet">
+          <div class="view" id="view" data-loading="${tr('loading3d')}">
+            <div class="vswitch" role="group" aria-label="${tr('viewAria')}">
               <button data-view="2d" aria-pressed="false">2D</button><button data-view="3d" aria-pressed="false">3D</button>
             </div>
           </div>
@@ -236,22 +326,22 @@ export class EtSiTwin extends HTMLElement {
         </section>
 
         <aside class="side">
-          <div class="card"><h3>Situation</h3><div class="alerts" id="alerts"></div></div>
-          <div class="card"><h3>Agir</h3><div class="actions" id="actions"></div></div>
-          <div class="card">
-            <h3>Mesures reçues par radio</h3>
+          <div class="card"><h3>${tr('situation')}</h3><div class="alerts" id="alerts"></div></div>
+          <div class="card"><h3>${tr('act')}</h3><div class="actions" id="actions"></div></div>
+          <div class="card" id="measCard">
+            <h3>${tr('measures')}</h3>
             ${meas}
-            <details class="raw" id="rawBox"><summary>Dernier message radio (format MQTT)</summary><pre id="raw"></pre></details>
+            <details class="raw" id="rawBox"><summary>${tr('raw')}</summary><pre id="raw"></pre></details>
           </div>
-          <div class="card"><h3>Journal</h3><ul class="log" id="log"></ul></div>
+          <div class="card"><h3>${tr('log')}</h3><ul class="log" id="log"></ul></div>
         </aside>
 
-        <section class="timeline" aria-label="Frise du temps">
-          <div class="top"><h3>Frise du temps</h3><span>Fais glisser pour revenir en arrière et rejouer une décision</span></div>
+        <section class="timeline" aria-label="${tr('timeline')}">
+          <div class="top"><h3>${tr('timeline')}</h3><span>${tr('timelineHint')}</span></div>
           <div class="track">
             <canvas aria-hidden="true"></canvas>
             <div class="cursor"><b></b></div>
-            <input type="range" id="scrub" min="0" max="1" step="1" value="1" aria-label="Remonter le temps">
+            <input type="range" id="scrub" min="0" max="1" step="1" value="1" aria-label="${tr('scrubAria')}">
           </div>
         </section>
 
@@ -263,7 +353,11 @@ export class EtSiTwin extends HTMLElement {
     this.$('#view').prepend(this.scene.el);
     this.pal = readPalette(this);
     this.bindControls();
-    this.bindMicro();
+    if (!this.rootBound) {
+      this.rootBound = true;
+      this.bindRoot();
+      this.bindMicro();
+    }
     this.renderSlow();
     this.renderFast();
   }
@@ -296,6 +390,32 @@ export class EtSiTwin extends HTMLElement {
     }, 650);
   }
 
+  /**
+   * Vue 3D : WebGL (Three.js) si le navigateur l'accepte ; sinon le même objet en 3D dessiné en Canvas 2D,
+   * toujours interactif. La raison exacte du refus de WebGL est affichée dans la scène et dans la console.
+   */
+  private async make3D(token: number): Promise<TwinView | null> {
+    const host = this.$('#view');
+    const remove = (id: string) => this.rt.input({ type: 'removeCause', id });
+    try {
+      const { Scene3D } = await import('./scene3d');
+      if (token !== this.viewToken) return null;
+      const v = new Scene3D(this._pack, remove, readPalette(this), this.reduced);
+      delete host.dataset.failed;
+      return v;
+    } catch (err) {
+      if (token !== this.viewToken) return null;
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn('[et-si] WebGL refusé par le navigateur, 3D dessinée en Canvas 2D :', err);
+      const { Scene3DLite } = await import('./scene3d-lite');
+      if (token !== this.viewToken) return null;
+      host.dataset.failed = '1';
+      host.dataset.nogl = tr('no3dLite', { r: reason });
+      this.announce(host.dataset.nogl, false);
+      return new Scene3DLite(this._pack, remove, readPalette(this), this.reduced, reason);
+    }
+  }
+
   /** Bascule de représentation. La 3D (Three.js) n'est téléchargée qu'au premier passage en 3D. */
   private async setView(mode: ViewMode) {
     const token = ++this.viewToken;
@@ -309,22 +429,9 @@ export class EtSiTwin extends HTMLElement {
     let next: TwinView;
     if (mode === '3d') {
       host.classList.add('loading');
-      try {
-        const { Scene3D } = await import('./scene3d');
-        if (token !== this.viewToken) return;
-        next = new Scene3D(this._pack, (id) => this.rt.input({ type: 'removeCause', id }), readPalette(this), this.reduced);
-      } catch (err) {
-        console.warn('[et-si] 3D indisponible, retour à la 2D', err);
-        host.classList.remove('loading');
-        host.dataset.failed = '1';
-        this.announce('La vue 3D n’est pas disponible sur cet appareil : affichage en 2D.', false);
-        if (this.viewMode === '2d') {
-          this.renderViewSwitch();
-          return;
-        }
-        mode = '2d';
-        next = this.make2D();
-      }
+      const v = await this.make3D(token);
+      if (!v) return;
+      next = v;
       host.classList.remove('loading');
     } else {
       next = this.make2D();
@@ -339,10 +446,8 @@ export class EtSiTwin extends HTMLElement {
     host.dataset.mode = this.viewMode;
     this.root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.view === this.viewMode));
-      if (b.dataset.view === '3d' && host.dataset.failed === '1') {
-        b.disabled = true;
-        b.title = 'WebGL indisponible sur cet appareil';
-      }
+      // Un échec de WebGL peut être passager (mémoire, GPU) : le bouton reste cliquable et chaque clic retente la 3D.
+      if (b.dataset.view === '3d') b.title = host.dataset.failed === '1' ? tr('webglNA') : '';
     });
   }
 
@@ -367,10 +472,12 @@ export class EtSiTwin extends HTMLElement {
       this.sig = {};
     });
     this.$('#guideBtn').addEventListener('click', () => this.setGuide(0));
-    this.root.querySelector('#overshootBtn')?.addEventListener('click', () => {
-      if (this.forkOpen) this.closeFork(false);
-      this.rt.overshoot();
-      this.renderControls();
+    this.root.querySelector('#overshootBtn')?.addEventListener('click', () => this.request('overshoot'));
+    this.$('#soundBtn').addEventListener('click', () => {
+      this.sound.muted = !this.sound.muted;
+      store(SOUND_KEY, this.sound.muted ? 'off' : 'on');
+      this.renderSound();
+      if (!this.sound.muted) this.sound.play('recover');
     });
     this.root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -411,11 +518,27 @@ export class EtSiTwin extends HTMLElement {
     this.$('#decision').addEventListener('click', (e) => this.onDecisionClick(e));
     this.$('#fork').addEventListener('click', (e) => this.onForkClick(e));
     this.$('#guide').addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('[data-guide-skip]')) {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-guide-skip]')) {
         store(GUIDE_KEY, 'done');
         this.setGuide(-1);
+      } else if (t.closest('[data-guide-next]')) {
+        this.setGuide(this.guideIdx + 1);
       }
     });
+  }
+
+  /** Écouteurs de la racine : posés une seule fois, ils survivent aux reconstructions de l'interface. */
+  private bindRoot() {
+    // Le son n'est permis qu'après un geste : le premier clic dans le composant l'active.
+    this.root.addEventListener('pointerdown', () => this.sound.unlock(), { capture: true });
+    this.root.addEventListener('keydown', () => this.sound.unlock(), { capture: true });
+    // Un clic n'importe où sur la page (ex. le bouton du site hôte) suffit aussi à autoriser le son.
+    if (!this.unlockOnPage) {
+      this.unlockOnPage = () => this.sound.unlock();
+      addEventListener('pointerdown', this.unlockOnPage, { capture: true, passive: true });
+      addEventListener('keydown', this.unlockOnPage, { capture: true, passive: true });
+    }
     this.root.addEventListener('keydown', (e) => {
       const ke = e as KeyboardEvent;
       if (ke.key !== 'Escape') return;
@@ -556,13 +679,13 @@ export class EtSiTwin extends HTMLElement {
         this.scene.pulse(true, this.reduced);
         break;
       case 'alert.raised':
-        this.announce(`${e.level === 'critical' ? 'Critique' : 'Incident'} : ${e.title}. ${e.message}`, e.level === 'critical');
+        this.announce(tr('ann.alert', { lvl: lvlText(e.level), t: e.title, m: e.message }), e.level === 'critical');
         break;
       case 'cause.added':
         this.inject(e.id);
         break;
       case 'overshoot': {
-        this.announce(`Dépassement simulé : ${this._pack.overshoot?.label ?? ''}.`, true);
+        this.announce(tr('ann.overshoot', { label: this._pack.overshoot?.label ?? '' }), true);
         if (this.reduced) break;
         const st = this.$('#stage');
         st.classList.remove('impact');
@@ -571,9 +694,14 @@ export class EtSiTwin extends HTMLElement {
         break;
       }
       case 'action.auto':
-        this.announce(`Réflexe automatique de l’objet : ${actionLabel(this._pack, e.id)}.`, true);
+        this.sound.play('reflex');
+        this.announce(tr('ann.reflex', { a: actionLabel(this._pack, e.id) }), true);
         break;
       case 'state.changed': {
+        // Montée en risque : l'alarme sonne tout de suite, puis se répète (voir alarm()). Retour au calme : accord montant.
+        if (e.to === 'normal') this.sound.play('recover');
+        else this.nextBeep = 0;
+        this.recoverUntil = e.to === 'normal' ? performance.now() + RECOVER_MS : 0;
         if (this.reduced) break;
         const st = this.$('#stage');
         st.classList.remove('recover', 'alarm');
@@ -583,9 +711,10 @@ export class EtSiTwin extends HTMLElement {
       }
       case 'decision.requested':
         this.sig.decision = '';
-        this.announce(`Décision à prendre : ${e.title}. Le temps ralentit.`, false);
+        this.announce(tr('ann.decision', { t: e.title }), false);
         break;
       case 'rewound':
+        this.recoverUntil = 0;
         this.$('#decision').hidden = true;
         this.scene.reset();
         this.sig = {};
@@ -610,12 +739,36 @@ export class EtSiTwin extends HTMLElement {
       this.guideIdx = -1;
       g.hidden = true;
       if (i >= steps.length) store(GUIDE_KEY, 'done');
+      this.focusGuideTarget();
       return;
     }
     this.guideIdx = i;
-    const last = steps[i].until === 'manual';
+    const step = steps[i];
+    const last = step.until === 'manual';
+    const dots = steps.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'now' : ''}"></i>`).join('');
     g.hidden = false;
-    g.innerHTML = `<b>${i + 1}/${steps.length}</b><span>${esc(steps[i].text)}</span><button data-guide-skip>${last ? 'Terminer' : 'Passer le guide'}</button>`;
+    g.innerHTML = `
+      <div class="g-meta"><span class="g-k">${tr('g.k')}</span><span class="g-dots" aria-label="${tr('g.step', { i: i + 1, n: steps.length })}">${dots}</span></div>
+      <p class="g-text">${esc(step.text)}</p>
+      <div class="g-act">
+        ${step.until === 'next' ? `<button class="g-next" data-guide-next>${tr('g.next')}${iconSvg('next', 14)}</button>` : ''}
+        <button class="g-skip" data-guide-skip>${last ? tr('g.done') : tr('g.skip')}</button>
+      </div>`;
+    if (!this.reduced) {
+      g.classList.remove('g-in');
+      void g.offsetWidth;
+      g.classList.add('g-in');
+    }
+    this.focusGuideTarget();
+  }
+
+  /** Met en évidence l'élément que l'étape du guide demande d'utiliser (il peut apparaître plus tard). */
+  private focusGuideTarget() {
+    const target = this.guideIdx >= 0 ? this._pack.guide[this.guideIdx]?.target : undefined;
+    const sel = target ? (target.startsWith('cause:') ? `[data-cause="${CSS.escape(target.slice(6))}"]` : GUIDE_TARGETS[target]) : undefined;
+    const el = sel ? this.root.querySelector(sel) : null;
+    this.root.querySelectorAll('.g-focus').forEach((x) => x !== el && x.classList.remove('g-focus'));
+    el?.classList.add('g-focus');
   }
 
   // ---------------------------------------------------------------- Rendu
@@ -678,6 +831,40 @@ export class EtSiTwin extends HTMLElement {
     this.renderTimeline();
     this.renderDecision();
     this.renderChips();
+    this.renderSound();
+    this.alarm();
+    if (this.guideIdx >= 0) this.focusGuideTarget();
+  }
+
+  /** Tant que l'objet est en vigilance ou en danger, il sonne à intervalles réguliers (sauf en pause). */
+  private alarm() {
+    const level = this.rt.state.level;
+    const every = ALARM_EVERY_MS[level];
+    const now = performance.now();
+    if (!every || this.rt.paused || this.forkOpen) {
+      if (!every) this.nextBeep = 0;
+      return;
+    }
+    if (now < this.nextBeep) return;
+    this.nextBeep = now + every;
+    this.sound.play(level === 'critical' ? 'danger' : 'vigilance');
+    this.scene.beep?.(level, this.reduced);
+  }
+
+  private renderSound() {
+    const muted = this.sound.muted;
+    if (!this.changed('sound', String(muted))) return;
+    const b = this.$('#soundBtn');
+    b.innerHTML = iconSvg(muted ? 'mute' : 'sound', 16);
+    b.setAttribute('aria-label', muted ? tr('soundOffAria') : tr('soundOnAria'));
+    b.setAttribute('aria-pressed', String(!muted));
+    b.title = muted ? tr('soundOffTitle') : tr('soundOnTitle');
+  }
+
+  /** Titre et message d'une alerte dans la langue courante (les règles du pack sont traduites ; les autres gardent leur texte). */
+  private alertText(id: string, title: string, message: string) {
+    const r = this._pack.rules.find((x) => x.id === id);
+    return r ? { title: r.title, message: r.message } : { title, message };
   }
 
   private changed(key: string, sig: string) {
@@ -690,7 +877,7 @@ export class EtSiTwin extends HTMLElement {
     const play = this.$('#play');
     const paused = this.rt.paused;
     play.innerHTML = iconSvg(paused ? 'play' : 'pause', 16);
-    play.setAttribute('aria-label', paused ? 'Reprendre' : 'Pause');
+    play.setAttribute('aria-label', paused ? tr('play') : tr('pause'));
     this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) =>
       b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === this.rt.speed)),
     );
@@ -698,11 +885,16 @@ export class EtSiTwin extends HTMLElement {
 
   private renderLevel() {
     const l = this.rt.state.level;
-    if (!this.changed('level', l)) return;
+    // Après une alerte, l'objet signale son retour au calme avant de redevenir « Normal ».
+    const recovering = l === 'normal' && performance.now() < this.recoverUntil;
+    const shown = recovering ? 'recover' : l;
+    this.$('#stage').dataset.phase = shown;
+    if (!this.changed('level', shown)) return;
     const el = this.$('#level');
-    el.className = `pill lvl-${l}${this.reduced || !this.sig.levelSeen ? '' : ' pop'}`;
-    el.innerHTML = `${iconSvg(LEVEL_ICON[l], 16)}${LEVEL_TEXT[l]}`;
+    el.className = `pill lvl-${shown}${this.reduced || !this.sig.levelSeen ? '' : ' pop'}`;
+    el.innerHTML = recovering ? `${iconSvg('reset', 16)}${lvlText('recover')}` : `${iconSvg(LEVEL_ICON[l], 16)}${lvlText(l)}`;
     this.sig.levelSeen = '1';
+    this.dispatchEvent(new CustomEvent('twin-phase', { detail: shown, bubbles: true, composed: true }));
   }
 
   private renderChips() {
@@ -720,13 +912,13 @@ export class EtSiTwin extends HTMLElement {
     const levelOf = (id: string): Level =>
       id.startsWith('suspect:') ? 'incident' : (this._pack.rules.find((r) => r.id === id)?.level ?? 'incident');
     const list = ctx.alerts
-      .map((a) => ({ ...a, level: levelOf(a.id) }))
+      .map((a) => ({ ...a, ...this.alertText(a.id, a.title, a.message), level: levelOf(a.id) }))
       .sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
     const sig = list.map((a) => a.id).join() + '|' + [...applied].join();
     if (!this.changed('alerts', sig)) return;
     const box = this.$('#alerts');
     if (!list.length) {
-      box.innerHTML = `<div class="calm">${iconSvg('check', 18)}Tout est normal. Perturbe l’environnement pour voir l’objet réagir.</div>`;
+      box.innerHTML = `<div class="calm">${iconSvg('check', 18)}${tr('calm')}</div>`;
       return;
     }
     const seen = this.alertIds;
@@ -735,9 +927,9 @@ export class EtSiTwin extends HTMLElement {
       .map((a) => {
         const reco = a.recommend.find((r) => !applied.has(r));
         return `<div class="alert lvl-${a.level}${seen.has(a.id) ? '' : ' fresh'}">
-          ${iconSvg(LEVEL_ICON[a.level], 18, LEVEL_TEXT[a.level])}
+          ${iconSvg(LEVEL_ICON[a.level], 18, lvlText(a.level))}
           <div><div class="t">${esc(a.title)}</div><div class="m">${esc(a.message)}</div></div>
-          ${reco ? `<div class="act"><button class="btn reco" data-act="${esc(reco)}">Conseillé : ${esc(actionLabel(this._pack, reco))}</button></div>` : ''}
+          ${reco ? `<div class="act"><button class="btn reco" data-act="${esc(reco)}">${esc(tr('advised', { a: actionLabel(this._pack, reco) }))}</button></div>` : ''}
         </div>`;
       })
       .join('');
@@ -751,10 +943,10 @@ export class EtSiTwin extends HTMLElement {
       .map(([id, a]) => {
         const on = s.applied.includes(id);
         const pending = s.pending.some((p) => p.action === id);
-        const state = on ? 'en cours' : pending ? 'démarrage…' : '';
+        const state = on ? tr('running') : pending ? tr('starting') : '';
         return `<div class="action">
           <button class="btn" data-act="${id}" title="${esc(a.hint)}" ${on || pending ? 'disabled' : ''}>${esc(a.label)}</button>
-          ${state ? `<span class="state">${state}</span><button class="ghost" data-cancel="${id}">Arrêter</button>` : ''}
+          ${state ? `<span class="state">${state}</span><button class="ghost" data-cancel="${id}">${tr('stop')}</button>` : ''}
         </div>`;
       })
       .join('');
@@ -769,7 +961,7 @@ export class EtSiTwin extends HTMLElement {
       drawSpark(row.querySelector('canvas')!, this.rt.series[id], s.t, 600, color, this.pal, beat);
     }
     const box = this.$<HTMLDetailsElement>('#rawBox');
-    if (box.open) this.$('#raw').textContent = s.lastMsg ? JSON.stringify(s.lastMsg, null, 2) : 'Aucun message reçu pour l’instant.';
+    if (box.open) this.$('#raw').textContent = s.lastMsg ? JSON.stringify(s.lastMsg, null, 2) : tr('noMsg');
   }
 
   private renderLog() {
@@ -812,23 +1004,24 @@ export class EtSiTwin extends HTMLElement {
     }
     if (!this.changed('decision', d.alertId) && !box.hidden) return;
     const p = this._pack;
+    const txt = this.alertText(d.alertId, d.title, d.message);
     const opts = d.options;
     const a = d.recommended;
     const b = opts.includes('wait') && a !== 'wait' ? 'wait' : (opts.find((o) => o !== a) ?? a);
     const select = (name: string, sel: string) =>
-      `<select id="${name}" class="${name === 'optA' ? 'a' : 'b'}" aria-label="${name === 'optA' ? 'Décision du futur A' : 'Décision du futur B'}">${opts
+      `<select id="${name}" class="${name === 'optA' ? 'a' : 'b'}" aria-label="${name === 'optA' ? tr('d.optA') : tr('d.optB')}">${opts
         .map((o) => `<option value="${esc(o)}" ${o === sel ? 'selected' : ''}>${esc(actionLabel(p, o))}</option>`)
         .join('')}</select>`;
     box.innerHTML = `
-      <div class="eyebrow">Moment de bascule · le temps ralentit</div>
-      <h4 id="dTitle">${esc(d.title)}</h4>
-      <p>${esc(d.message)}</p>
-      <div class="advice">Conseil de l’objet : <b>${esc(actionLabel(p, a))}</b>. ${esc(getAction(p, a)?.hint ?? '')}</div>
-      <div class="compare">${select('optA', a)}<span class="vs">CONTRE</span>${select('optB', b)}</div>
-      <button class="primary" data-compare>${iconSvg('fork', 18)}Et si… ? Comparer deux futurs</button>
+      <div class="eyebrow">${tr('d.eyebrow')}</div>
+      <h4 id="dTitle">${esc(txt.title)}</h4>
+      <p>${esc(txt.message)}</p>
+      <div class="advice">${tr('d.advice')} <b>${esc(actionLabel(p, a))}</b>. ${esc(getAction(p, a)?.hint ?? '')}</div>
+      <div class="compare">${select('optA', a)}<span class="vs">${tr('d.vs')}</span>${select('optB', b)}</div>
+      <button class="primary" data-compare>${iconSvg('fork', 18)}${tr('d.compare')}</button>
       <div class="row" style="margin-top:10px">
         ${opts.map((o) => `<button class="btn${o === a ? ' reco' : ''}" data-choose="${esc(o)}">${esc(actionLabel(p, o))}</button>`).join('')}
-        <button class="link" data-later>Plus tard</button>
+        <button class="link" data-later>${tr('d.later')}</button>
       </div>`;
     const wasHidden = box.hidden;
     box.hidden = false;
@@ -858,11 +1051,13 @@ export class EtSiTwin extends HTMLElement {
     this.pausedBeforeFork = this.rt.paused;
     this.rt.paused = true;
     const result = this.rt.compare(a, b);
+    this.lastFork = result;
     this.$('#decision').hidden = true;
     this.renderFork(result);
   }
 
-  private renderFork(r: ForkResult) {
+  private renderFork(r: ForkResult, instant = false) {
+    const still = this.reduced || instant;
     const p = this._pack;
     const box = this.$('#fork');
     const wv = p.world[r.focus];
@@ -886,9 +1081,9 @@ export class EtSiTwin extends HTMLElement {
 
     const fmtKpi = (id: string, v: number | null) => {
       const k = p.kpis.find((x) => x.id === id)!;
-      if (k.compute === 'timeToCritical') return v === null ? 'jamais' : `après ${fmtDuration(v)}`;
+      if (k.compute === 'timeToCritical') return v === null ? tr('k.never') : tr('k.after', { d: fmtDuration(v) });
       if (v === null) return '—';
-      if (k.format === 'duration') return v < 0.5 ? 'aucun' : fmtDuration(v);
+      if (k.format === 'duration') return v < 0.5 ? tr('k.none') : fmtDuration(v);
       if (k.format === 'percent') return `${fmtNumber(v, k.decimals ?? 0)} %`;
       return `${fmtNumber(v, k.decimals ?? 0)}${k.unit ? ` ${k.unit}` : ''}`;
     };
@@ -898,15 +1093,15 @@ export class EtSiTwin extends HTMLElement {
         const vb = r.b.kpis[k.id];
         const best = betterOf(k, va, vb);
         const cell = (v: number | null, side: 'a' | 'b') =>
-          `<td class="v${best === side ? ' best' : ''}">${fmtKpi(k.id, v)}${best === side ? '<span class="sr"> (meilleur sur ce critère)</span>' : ''}</td>`;
-        return `<tr class="reveal" style="animation-delay:${this.reduced ? 0 : 1.7 + i * 0.09}s"><th scope="row">${esc(k.label)}</th>${cell(va, 'a')}${cell(vb, 'b')}</tr>`;
+          `<td class="v${best === side ? ' best' : ''}">${fmtKpi(k.id, v)}${best === side ? `<span class="sr"> ${tr('f.best')}</span>` : ''}</td>`;
+        return `<tr class="reveal" style="animation-delay:${still ? 0 : 1.7 + i * 0.09}s"><th scope="row">${esc(k.label)}</th>${cell(va, 'a')}${cell(vb, 'b')}</tr>`;
       })
       .join('');
     const la = actionLabel(p, r.a.action);
     const lb = actionLabel(p, r.b.action);
-    const pill = (l: Level) => `<span class="pill lvl-${l}">${iconSvg(LEVEL_ICON[l], 14)}${LEVEL_TEXT[l]}</span>`;
+    const pill = (l: Level) => `<span class="pill lvl-${l}">${iconSvg(LEVEL_ICON[l], 14)}${lvlText(l)}</span>`;
 
-    const split = this.reduced
+    const split = still
       ? ''
       : `<div class="split" aria-hidden="true">
           <svg viewBox="0 0 400 200" preserveAspectRatio="none">
@@ -921,29 +1116,29 @@ export class EtSiTwin extends HTMLElement {
     box.innerHTML = `${split}
       <div class="fork-head">
         <div>
-          <h3 id="fTitle" tabindex="-1">Et si… ? Deux futurs à partir de ${this.clk(r.t0)}</h3>
-          <p>${esc(wv.label)} sur les ${fmtDuration(r.horizonS)} à venir. Le présent est en pause.</p>
+          <h3 id="fTitle" tabindex="-1">${tr('f.title', { t: this.clk(r.t0) })}</h3>
+          <p>${esc(tr('f.sub', { v: wv.label, d: fmtDuration(r.horizonS) }))}</p>
         </div>
-        <button class="ghost" data-fork-close>${iconSvg('close', 16)}Revenir</button>
+        <button class="ghost" data-fork-close>${iconSvg('close', 16)}${tr('f.back')}</button>
       </div>
       <div class="futures">
         <div class="future fa">
-          <div class="fh"><div><small>FUTUR A</small><h4>${esc(la)}</h4></div>${pill(r.a.finalLevel)}</div>
-          <canvas id="cA" role="img" aria-label="Évolution de ${esc(wv.label)} si : ${esc(la)}"></canvas>
+          <div class="fh"><div><small>${tr('f.a')}</small><h4>${esc(la)}</h4></div>${pill(r.a.finalLevel)}</div>
+          <canvas id="cA" role="img" aria-label="${esc(tr('f.aria', { v: wv.label, a: la }))}"></canvas>
         </div>
         <div class="future fb">
-          <div class="fh"><div><small>FUTUR B</small><h4>${esc(lb)}</h4></div>${pill(r.b.finalLevel)}</div>
-          <canvas id="cB" role="img" aria-label="Évolution de ${esc(wv.label)} si : ${esc(lb)}"></canvas>
+          <div class="fh"><div><small>${tr('f.b')}</small><h4>${esc(lb)}</h4></div>${pill(r.b.finalLevel)}</div>
+          <canvas id="cB" role="img" aria-label="${esc(tr('f.aria', { v: wv.label, a: lb }))}"></canvas>
         </div>
       </div>
       <table class="kpis">
-        <thead><tr><th scope="col">Bilan sur ${fmtDuration(r.horizonS)}</th><th scope="col" class="ca">A · ${esc(la)}</th><th scope="col" class="cb">B · ${esc(lb)}</th></tr></thead>
+        <thead><tr><th scope="col">${tr('f.bilan', { d: fmtDuration(r.horizonS) })}</th><th scope="col" class="ca">A · ${esc(la)}</th><th scope="col" class="cb">B · ${esc(lb)}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <p class="fork-foot">Mêmes conditions de départ, même hasard : seule la décision change. ● = meilleur sur ce critère. Pas de verdict automatique : chaque option a un coût, à toi de trancher.</p>
+      <p class="fork-foot">${tr('f.foot')}</p>
       <div class="fork-actions">
-        <button class="primary pa" data-apply="${esc(r.a.action)}">Appliquer A : ${esc(la)}</button>
-        <button class="primary pb" data-apply="${esc(r.b.action)}">Appliquer B : ${esc(lb)}</button>
+        <button class="primary pa" data-apply="${esc(r.a.action)}">${esc(tr('f.applyA', { a: la }))}</button>
+        <button class="primary pb" data-apply="${esc(r.b.action)}">${esc(tr('f.applyB', { a: lb }))}</button>
       </div>`;
     box.hidden = false;
     this.$<HTMLElement>('#fTitle').focus({ preventScroll: true });
@@ -954,7 +1149,7 @@ export class EtSiTwin extends HTMLElement {
       drawFuture(cA, r.a.trace, r.horizonS, range, thresholds, wv.unit, prog, this.pal, fmtDuration);
       drawFuture(cB, r.b.trace, r.horizonS, range, thresholds, wv.unit, prog, this.pal, fmtDuration);
     };
-    if (this.reduced) {
+    if (still) {
       draw(1);
       return;
     }

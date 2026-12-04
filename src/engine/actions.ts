@@ -1,4 +1,5 @@
 import type { ActionDef, MissionPack } from '../mission/schema';
+import { tr } from '../core/i18n';
 
 /**
  * Actions fournies par le moteur, quel que soit le pack :
@@ -8,15 +9,15 @@ import type { ActionDef, MissionPack } from '../mission/schema';
 export function getAction(pack: MissionPack, id: string): ActionDef | undefined {
   if (pack.actions[id]) return pack.actions[id];
   if (id === 'wait') {
-    return { label: 'Attendre', hint: 'Ne rien faire pour l’instant et laisser la situation évoluer.', effects: [] };
+    return { label: tr('e.wait'), hint: tr('e.waitHint'), effects: [] };
   }
   if (id.startsWith('recalibrate:')) {
     const sensor = id.slice('recalibrate:'.length);
     const def = pack.sensors[sensor];
     if (!def) return undefined;
     return {
-      label: `Recalibrer le capteur ${def.label.toLowerCase()}`,
-      hint: 'Remet le capteur à zéro. Si c’était une panne, les mesures redeviennent fiables.',
+      label: tr('e.recal', { s: def.label.toLowerCase() }),
+      hint: tr('e.recalHint'),
       effects: [{ kind: 'repairSensor', sensor }],
     };
   }

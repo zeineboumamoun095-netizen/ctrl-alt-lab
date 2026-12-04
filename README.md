@@ -11,7 +11,7 @@ Dossier de préparation pour le défi **« Ctrl+Alt+Lab : donnez vie à un objet
 ```bash
 npm install          # une seule fois
 npm run dev          # site de démonstration : http://localhost:5173
-npm test             # 25 tests : moteur (déterminisme, capteur menteur…) et pack du Gardien de vitrine
+npm test             # 28 tests : moteur (déterminisme, capteur menteur…), pack du Gardien de vitrine, langues
 npm run build        # version compilée dans app/ : à lancer et commiter avant chaque push (GitHub Pages la sert telle quelle)
 npm run build:lib    # dossier dist-lib/ à copier dans le site du sujet (la 3D y est un fichier à part)
 ```
@@ -35,7 +35,8 @@ Les couleurs se règlent avec les tokens CSS `--twin-*` sur la balise.
 - **Capteur menteur** : la balise distingue une panne de capteur d'un vrai danger, et ne s'alarme pas de ses propres coupures.
 - Perturbations par glisser-déposer (ou clic, ou clavier), ralenti au moment de bascule, frise pour remonter le temps, guide de 6 étapes.
 - **Vue 3D** (Three.js, sans modèle à charger) : on tourne autour de l'objet, la LED et sa lumière suivent l'état, une onde part de l'antenne à chaque émission réelle, un volet jaune s'ouvre sur un capteur jugé suspect, les perturbations apparaissent sur des socles au sol. Bascule 2D / 3D, 2D par défaut sur téléphone ou si les animations sont réduites, retour automatique à la 2D sans WebGL.
-- Responsive (ordinateur et téléphone), thème clair et sombre, `prefers-reduced-motion`, annonces `aria-live`.
+- Responsive (ordinateur et téléphone), thème clair et sombre (bouton dans la barre du haut, choix mémorisé), `prefers-reduced-motion`, annonces `aria-live`.
+- Trois langues : français, anglais, arabe (de droite à gauche). Lien direct : `?lang=ar&theme=dark`. Sur la balise : attributs `lang="fr|en|ar"` et `theme="light|dark"` ; changer de langue ne relance pas la simulation.
 - API pour le site hôte : événements, `getContext()`, `request('fork', …)`, `highlight()`.
 
 ## L'objet de la Nuit : le Gardien de vitrine

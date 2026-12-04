@@ -18,6 +18,9 @@ const PATHS: Record<string, string> = {
   question: 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18.5 14a6.5 6.5 0 0 1 3 6',
+  sound: 'M4 9v6h4l5 4V5L8 9H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  mute: 'M4 9v6h4l5 4V5L8 9H4zM17 9l5 6M22 9l-5 6',
+  next: 'M5 12h14M13 6l6 6-6 6',
   signal: 'M5 18a10 10 0 0 1 14 0M8 15a6 6 0 0 1 8 0M11 12a2 2 0 0 1 2 0',
 };
 
@@ -32,4 +35,4 @@ export function iconPath(name: string): string {
 }
 
 export const LEVEL_ICON = { normal: 'check', incident: 'alert', critical: 'critical' } as const;
-export const LEVEL_TEXT = { normal: 'Normal', incident: 'Incident', critical: 'Critique' } as const;
+export const LEVEL_TEXT = { normal: 'Normal', incident: 'Vigilance', critical: 'Danger' } as const;

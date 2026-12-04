@@ -2,6 +2,7 @@ import type { Level, MissionPack } from '../mission/schema';
 import type { SimState } from '../engine/state';
 import { batteryFraction } from '../engine/state';
 import { fmtNumber } from '../core/format';
+import { tr } from '../core/i18n';
 import { iconPath } from './icons';
 import { ambienceModel, ease, readAmbience, type AmbienceModel } from './ambience';
 import type { TwinView } from './view';
@@ -67,7 +68,7 @@ export class Scene implements TwinView {
     this.svg.setAttribute('class', reduced ? 'scene' : 'scene boot');
     this.svg.setAttribute('viewBox', `0 0 ${VB.w} ${VB.h}`);
     this.svg.setAttribute('role', 'img');
-    this.svg.setAttribute('aria-label', `Jumeau numérique : ${pack.meta.objectName}`);
+    this.svg.setAttribute('aria-label', tr('v.aria2d', { n: pack.meta.objectName }));
     this.build();
     if (!reduced) setTimeout(() => this.svg.classList.remove('boot'), 1700);
   }
@@ -268,7 +269,7 @@ export class Scene implements TwinView {
         ref.g.dataset.cls = cls;
         ref.g.setAttribute('class', `tag ${cls}`);
         ref.port.setAttribute('class', `port ${cls}`);
-        ref.note.textContent = st.suspect ? 'SUSPECT ?' : '';
+        ref.note.textContent = st.suspect ? tr('v.suspect') : '';
       }
     }
 
@@ -347,7 +348,7 @@ export class Scene implements TwinView {
       g.dataset.target = `cause:${id}`;
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
-      g.setAttribute('aria-label', `Retirer la perturbation « ${def.label} »`);
+      g.setAttribute('aria-label', tr('v.remove', { l: def.label }));
       g.style.transformOrigin = `${x}px ${y}px`;
       g.innerHTML = `
         <circle class="landing" cx="${x}" cy="${y}" r="24"/>
@@ -355,7 +356,7 @@ export class Scene implements TwinView {
         <circle class="disc" cx="${x}" cy="${y}" r="24"/>
         <g class="glyph" transform="translate(${x - 12} ${y - 12})"><path d="${iconPath(def.icon)}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
         <text class="elab" x="${x}" y="${y + 42}" text-anchor="middle">${esc(def.label)}</text>
-        <text class="erm" x="${x}" y="${y + 56}" text-anchor="middle">toucher pour retirer</text>`;
+        <text class="erm" x="${x}" y="${y + 56}" text-anchor="middle">${tr('v.tapRemove')}</text>`;
       const remove = () => this.onRemoveCause(id);
       g.addEventListener('click', remove);
       g.addEventListener('keydown', (e) => {
@@ -386,6 +387,24 @@ export class Scene implements TwinView {
   }
 
   /** Onde radio : une par émission réelle de l'objet. Pointillés rouges si le paquet est perdu. */
+  /** Alarme sonore : des ondes partent de la LED (le haut-parleur de l'objet). */
+  beep(level: Level, reduced: boolean) {
+    const kind = level === 'critical' ? 'crit' : 'warn';
+    if (reduced) return;
+    const cx = Number(this.led.getAttribute('cx'));
+    const cy = Number(this.led.getAttribute('cy'));
+    for (const delay of [0, 0.15, 0.3]) {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('class', `beep beep-${kind}`);
+      c.setAttribute('cx', String(cx));
+      c.setAttribute('cy', String(cy));
+      c.setAttribute('r', '16');
+      c.style.animationDelay = `${delay}s`;
+      this.pulses.appendChild(c);
+      setTimeout(() => c.remove(), 1100 + delay * 1000);
+    }
+  }
+
   pulse(lost: boolean, reduced: boolean) {
     if (reduced) return;
     for (const delay of [0, 0.17]) {
@@ -408,7 +427,7 @@ export class Scene implements TwinView {
       t.setAttribute('class', 'lost-x');
       t.setAttribute('x', String(ANT_TIP.x + 16));
       t.setAttribute('y', String(ANT_TIP.y - 10));
-      t.textContent = 'paquet perdu';
+      t.textContent = tr('v.lost');
       this.pulses.appendChild(t);
       setTimeout(() => t.remove(), 1500);
     }

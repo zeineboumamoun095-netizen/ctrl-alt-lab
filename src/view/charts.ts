@@ -1,4 +1,5 @@
 import type { Level } from '../mission/schema';
+import { tr } from '../core/i18n';
 
 /** Prépare un canvas net sur écran haute densité et renvoie son contexte en coordonnées CSS. */
 export function prepCanvas(c: HTMLCanvasElement): { ctx: CanvasRenderingContext2D; w: number; h: number } | null {
@@ -136,7 +137,7 @@ export function drawFuture(
   ctx.textBaseline = 'top';
   for (let i = 0; i <= 3; i++) {
     const t = (horizonS * i) / 3;
-    ctx.fillText(i === 0 ? 'maintenant' : `+${fmtT(t)}`, Math.min(Math.max(x(t), L + 30), w - R - 22), h - B + 5);
+    ctx.fillText(i === 0 ? tr('now') : `+${fmtT(t)}`, Math.min(Math.max(x(t), L + 30), w - R - 22), h - B + 5);
   }
 
   ctx.setLineDash([4, 4]);

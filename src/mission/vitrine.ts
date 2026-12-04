@@ -17,6 +17,7 @@ const H = 3600;
 export const vitrinePack: MissionPack = {
   meta: {
     objectName: 'Gardien de vitrine',
+    setting: 'museum',
     tagline: 'Balise de conservation · salle 3, vitrine 07',
     pitch:
       'Il manque au musée un gardien qui voit ce que l’œil ne voit pas : la dose de lumière, la chaleur et l’air sec qui abîment lentement une pièce fragile. Le Gardien de vitrine les mesure en continu, alerte au bon moment et fait comparer deux décisions avant de choisir.',
@@ -224,12 +225,13 @@ export const vitrinePack: MissionPack = {
   ],
 
   guide: [
-    { text: 'Pose « Rayon de soleil » près de la vitrine (ou appuie dessus). Pressé ? « Simuler un dépassement » franchit le seuil tout de suite.', until: 'cause.added' },
-    { text: 'Le rayon glisse vers la pièce : la lumière monte et le Gardien émet plus souvent. Attends qu’il te demande quoi faire…', until: 'decision.requested' },
-    { text: 'Volet, store ou spots ? Avant de choisir, compare : « Comparer deux futurs ».', until: 'fork.opened' },
-    { text: 'Même instant, même hasard : seule la décision change. Regarde la dose reçue et le temps où la pièce est cachée, puis applique un futur.', until: 'fork.applied' },
-    { text: 'Bonus : pose « Panne du luxmètre ». Le Gardien comprendra-t-il que c’est son capteur qui ment ?', until: 'sensor.suspect' },
-    { text: 'Fais glisser la frise du temps, en bas, pour revenir en arrière et rejouer une décision.', until: 'manual' },
+    { text: 'Le Gardien veille sur la vitrine 07. Ses quatre mesures arrivent par radio, ici, toutes les minutes.', until: 'next', target: 'measures' },
+    { text: 'Déclenche un danger : « Simuler un dépassement » envoie 340 lx d’un coup sur la pièce.', until: 'cause.added', target: 'overshoot' },
+    { text: 'Le Gardien s’alarme : lumière rouge, signal sonore, une émission toutes les 5 s. Il va te demander quoi faire…', until: 'decision.requested' },
+    { text: 'Volet, store ou spots ? Avant de choisir, compare : « Comparer deux futurs ».', until: 'fork.opened', target: 'compare' },
+    { text: 'Même instant, même hasard : seule la décision change. Applique un futur. Sans réponse 3 min, le Gardien ferme lui-même le volet.', until: 'fork.applied' },
+    { text: 'Bonus : « Panne du luxmètre ». Le Gardien comprendra-t-il que c’est son capteur qui ment ?', until: 'sensor.suspect', target: 'cause:fault' },
+    { text: 'Fais glisser la frise pour remonter le temps et rejouer une autre décision.', until: 'manual', target: 'timeline' },
   ],
 
   overshoot: {

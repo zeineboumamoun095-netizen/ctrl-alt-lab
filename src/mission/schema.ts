@@ -151,8 +151,10 @@ export interface KpiDef {
 
 export interface GuideStep {
   text: string;
-  /** Événement qui fait passer à l'étape suivante. */
-  until: 'cause.added' | 'overshoot' | 'decision.requested' | 'fork.opened' | 'fork.applied' | 'sensor.suspect' | 'manual';
+  /** Événement qui fait passer à l'étape suivante (`next` : bouton « Suivant »). */
+  until: 'next' | 'cause.added' | 'overshoot' | 'decision.requested' | 'fork.opened' | 'fork.applied' | 'sensor.suspect' | 'manual';
+  /** Élément mis en évidence pendant l'étape : 'overshoot' | 'measures' | 'compare' | 'timeline' | 'speed' | 'cause:<id>'. */
+  target?: string;
 }
 
 export interface CostDef {
@@ -165,6 +167,8 @@ export interface MissionPack {
     objectName: string;
     tagline: string;
     pitch: string;
+    /** Décor de la vue 3D : 'museum' ajoute la vitrine gardée, sous un projecteur qui suit la lumière mesurée. */
+    setting?: 'museum';
   };
   sim: {
     /** Pas de simulation (s simulées). */

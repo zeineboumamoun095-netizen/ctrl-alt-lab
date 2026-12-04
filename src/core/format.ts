@@ -1,12 +1,14 @@
+import { numberLocale, tr } from './i18n';
+
 export function fmtDuration(s: number | null): string {
-  if (s === null) return 'jamais';
+  if (s === null) return tr('k.never');
   const r = Math.round(s);
-  if (r < 60) return `${r} s`;
+  if (r < 60) return `${r} ${tr('u.s')}`;
   const m = Math.round(r / 60);
-  if (m < 60) return `${m} min`;
+  if (m < 60) return `${m} ${tr('u.min')}`;
   const h = Math.floor(m / 60);
   const mm = m % 60;
-  return mm ? `${h} h ${String(mm).padStart(2, '0')}` : `${h} h`;
+  return mm ? `${h} ${tr('u.h')} ${String(mm).padStart(2, '0')}` : `${h} ${tr('u.h')}`;
 }
 
 export function fmtClock(t: number): string {
@@ -18,7 +20,7 @@ export function fmtClock(t: number): string {
 }
 
 export function fmtNumber(v: number, decimals = 0): string {
-  return v.toLocaleString('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return v.toLocaleString(numberLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 /** Heure de la journée (« 14:05:32 », ou « 14:05 » sans les secondes) à partir de secondes depuis minuit du jour 1. */
@@ -30,5 +32,5 @@ export function fmtTimeOfDay(secondsSinceMidnight: number, withSeconds = true): 
   const mm = String(Math.floor((r % 3600) / 60)).padStart(2, '0');
   const ss = String(r % 60).padStart(2, '0');
   const t = withSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
-  return day > 0 && withSeconds ? `J+${day} ${t}` : t;
+  return day > 0 && withSeconds ? `${tr('day')}${day} ${t}` : t;
 }

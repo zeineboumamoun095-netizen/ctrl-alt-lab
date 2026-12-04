@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Level, MissionPack } from '../mission/schema';
 import { batteryFraction, type SimState } from '../engine/state';
 import { fmtNumber } from '../core/format';
+import { tr } from '../core/i18n';
 import type { Palette } from './charts';
 import { iconPath } from './icons';
 import { esc } from './scene';
@@ -38,6 +40,16 @@ const SLOTS = [
   new THREE.Vector3(1.6, 0, -1.5),
   new THREE.Vector3(-0.2, 0, 1.5),
 ];
+/** Musée : la vitrine occupe la gauche de la scène, les perturbations se posent ailleurs. */
+const MUSEUM_SLOTS = [
+  new THREE.Vector3(2.1, 0, 0.1),
+  new THREE.Vector3(1.6, 0, -1.5),
+  new THREE.Vector3(-0.4, 0, 1.7),
+  new THREE.Vector3(2.0, 0, 1.5),
+  new THREE.Vector3(-1.4, 0, 1.6),
+];
+const CASE_POS = new THREE.Vector3(-1.8, 0, -0.85);
+const PLINTH = { w: 0.95, h: 0.95, d: 0.75 };
 const PARTICLES = 26;
 const ARC_PTS = 12;
 const DROPS = 48;
@@ -223,6 +235,12 @@ export class Scene3D implements TwinView {
   private scanRing!: THREE.Mesh;
   private scanMat!: THREE.MeshBasicMaterial;
   private camHome = new THREE.Vector3(2.6, 2.6, 6.4);
+  private slots = SLOTS;
+  /** Bague du haut-parleur autour de la LED : elle s'illumine à chaque signal sonore. */
+  private speakerMat!: THREE.MeshStandardMaterial;
+  private speakerFlash = 0;
+  /** Musée : projecteur au-dessus de la vitrine, son faisceau visible et la tache de lumière au sol. */
+  private museum: null | { luxKey: string | null; spot: THREE.SpotLight; cone: THREE.MeshBasicMaterial; pool: THREE.MeshBasicMaterial; k: number } = null;
 
   constructor(
     private pack: MissionPack,
@@ -231,11 +249,26 @@ export class Scene3D implements TwinView {
     private reduced: boolean,
   ) {
     // Lève une exception si WebGL est indisponible : l'appelant revient alors à la 2D.
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
+    // Réglages de plus en plus tolérants : certaines cartes refusent l'anticrénelage ou le mode basse consommation.
+    this.renderer = createRenderer();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.localClippingEnabled = true;
+    // Rendu « vitrine » : tonalité cinéma et reflets d'une pièce (environnement procédural, rien à charger).
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    // Reflets d'environnement : un bonus. Si le GPU ne sait pas les calculer, l'objet est rendu sans eux.
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const room = new RoomEnvironment();
+      this.scene.environment = this.track(pmrem.fromScene(room, 0.04).texture);
+      this.scene.environmentIntensity = 0.45;
+      room.dispose();
+      pmrem.dispose();
+    } catch (err) {
+      console.warn('[et-si] reflets 3D désactivés', err);
+    }
 
     this.model = ambienceModel(pack);
     this.dotTex = this.track(radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', 32));
@@ -245,7 +278,7 @@ export class Scene3D implements TwinView {
     this.el = document.createElement('div');
     this.el.className = 'v3d';
     this.el.setAttribute('role', 'img');
-    this.el.setAttribute('aria-label', `Jumeau numérique en 3D : ${pack.meta.objectName}. Fais glisser pour tourner autour.`);
+    this.el.setAttribute('aria-label', tr('v.aria3d', { n: pack.meta.objectName }));
     this.renderer.domElement.setAttribute('aria-hidden', 'true');
     this.el.appendChild(this.renderer.domElement);
 
@@ -277,6 +310,10 @@ export class Scene3D implements TwinView {
     this.controls.update();
 
     this.buildWorld();
+    if (pack.meta.setting === 'museum') {
+      this.slots = MUSEUM_SLOTS;
+      this.buildMuseum();
+    }
     this.buildObject();
     this.buildEffects();
     this.bindPointer();
@@ -343,13 +380,98 @@ export class Scene3D implements TwinView {
     this.scene.add(this.shadow);
   }
 
+  /**
+   * Musée : la vitrine que garde l'objet (socle, cloche de verre, tirage papier sur un pupitre),
+   * sous un projecteur dont l'intensité suit la lumière MESURÉE par l'objet.
+   */
+  private buildMuseum() {
+    const p = this.pal;
+    const g = new THREE.Group();
+    g.position.copy(CASE_POS);
+    g.rotation.y = 0.35;
+    this.scene.add(g);
+
+    const stone = this.track(new THREE.MeshStandardMaterial({ color: new THREE.Color('#2a2620').lerp(new THREE.Color(p.ink), 0.08), roughness: 0.85, metalness: 0 }));
+    const plinth = new THREE.Mesh(this.track(new RoundedBoxGeometry(PLINTH.w, PLINTH.h, PLINTH.d, 3, 0.02)), stone);
+    plinth.position.y = PLINTH.h / 2;
+    g.add(plinth);
+    const brass = this.track(new THREE.MeshStandardMaterial({ color: new THREE.Color(p.accent), roughness: 0.35, metalness: 0.9 }));
+    const trim = new THREE.Mesh(this.track(new THREE.BoxGeometry(PLINTH.w + 0.02, 0.025, PLINTH.d + 0.02)), brass);
+    trim.position.y = PLINTH.h + 0.012;
+    g.add(trim);
+
+    // Tirage papier sur un pupitre incliné (image procédurale : un paysage sépia, passe-partout blanc).
+    const art = new THREE.Mesh(
+      this.track(new THREE.PlaneGeometry(0.58, 0.42)),
+      this.track(new THREE.MeshStandardMaterial({ map: this.track(printTexture()), roughness: 0.9 })),
+    );
+    art.position.set(0, PLINTH.h + 0.26, 0.02);
+    art.rotation.x = -0.42;
+    g.add(art);
+    const easel = new THREE.Mesh(this.track(new THREE.BoxGeometry(0.62, 0.46, 0.02)), stone);
+    easel.position.copy(art.position).add(new THREE.Vector3(0, -0.004, -0.015));
+    easel.rotation.x = -0.42;
+    g.add(easel);
+
+    // Cloche de verre : presque invisible, on la devine à ses reflets et à ses arêtes laiton.
+    const glassGeo = this.track(new THREE.BoxGeometry(PLINTH.w - 0.04, 0.7, PLINTH.d - 0.04));
+    const glass = new THREE.Mesh(glassGeo, this.track(new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.1, depthWrite: false })));
+    glass.position.y = PLINTH.h + 0.35;
+    g.add(glass);
+    const edges = new THREE.LineSegments(this.track(new THREE.EdgesGeometry(glassGeo)), this.track(new THREE.LineBasicMaterial({ color: new THREE.Color(p.accent), transparent: true, opacity: 0.55 })));
+    edges.position.copy(glass.position);
+    g.add(edges);
+
+    // Projecteur au plafond, faisceau visible et tache de lumière au sol.
+    const spot = new THREE.SpotLight(new THREE.Color('#ffe6bf'), 6, 7, 0.34, 0.65, 1.2);
+    spot.position.set(CASE_POS.x + 0.25, 4.2, CASE_POS.z + 0.6);
+    spot.target.position.set(CASE_POS.x, PLINTH.h + 0.2, CASE_POS.z);
+    this.scene.add(spot, spot.target);
+    const coneTex = this.track(beamTexture());
+    const cone = this.track(new THREE.MeshBasicMaterial({ map: coneTex, color: new THREE.Color('#ffe6bf'), transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    const beamLen = spot.position.distanceTo(spot.target.position);
+    const coneMesh = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.62, beamLen, 40, 1, true)), cone);
+    coneMesh.position.copy(spot.position).lerp(spot.target.position, 0.5);
+    coneMesh.lookAt(spot.target.position);
+    coneMesh.rotateX(-Math.PI / 2);
+    this.scene.add(coneMesh);
+    const pool = this.track(new THREE.MeshBasicMaterial({ map: this.softTex, color: new THREE.Color('#ffe6bf'), transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const poolMesh = new THREE.Mesh(this.track(new THREE.PlaneGeometry(2.2, 2.2)), pool);
+    poolMesh.rotation.x = -Math.PI / 2;
+    poolMesh.position.set(CASE_POS.x, 0.004, CASE_POS.z);
+    this.scene.add(poolMesh);
+
+    const luxKey = Object.entries(this.pack.sensors).find(([, d]) => d.unit === 'lx')?.[0] ?? null;
+    this.museum = { luxKey, spot, cone, pool, k: 0.17 };
+  }
+
+  /** Le projecteur suit la lumière que l'objet MESURE : doux à 50 lx, éblouissant au soleil direct. */
+  private updateMuseum(s: SimState, dt: number) {
+    const m = this.museum;
+    if (!m) return;
+    const v = m.luxKey ? (s.lastMsg?.readings[m.luxKey] ?? s.sensors[m.luxKey]?.value ?? 50) : 50;
+    m.k = ease(m.k, Math.min(1, Math.max(0, v / 300)), dt, this.reduced ? 100 : 2);
+    const sun = smooth(0.35, 0.9, m.k);
+    const col = new THREE.Color('#ffe6bf').lerp(new THREE.Color('#ffc54d'), sun);
+    m.spot.color.copy(col);
+    m.spot.intensity = (2 + 46 * m.k) * (0.3 + 0.7 * this.power);
+    m.cone.color.copy(col);
+    m.cone.opacity = (0.05 + 0.32 * m.k) * (0.4 + 0.6 * this.power);
+    m.pool.color.copy(col);
+    m.pool.opacity = 0.06 + 0.4 * m.k;
+  }
+
   private buildObject() {
     const p = this.pal;
     const obj = this.obj;
     obj.position.y = HOVER;
     this.scene.add(obj);
 
-    this.bodyMat = this.track(new THREE.MeshStandardMaterial({ color: new THREE.Color(p.muted).lerp(new THREE.Color(p.line), 0.55), roughness: 0.55, metalness: 0.15, emissive: new THREE.Color(p.crit), emissiveIntensity: 0 }));
+    const museum = this.pack.meta.setting === 'museum';
+    // Musée : céramique ivoire mate, cerclée de laiton. Sinon : boîtier technique gris.
+    const bodyCol = museum ? new THREE.Color('#d8d0bf') : new THREE.Color(p.muted).lerp(new THREE.Color(p.line), 0.55);
+    this.bodyMat = this.track(new THREE.MeshStandardMaterial({ color: bodyCol, roughness: museum ? 0.42 : 0.55, metalness: museum ? 0.05 : 0.15, emissive: new THREE.Color(p.crit), emissiveIntensity: 0 }));
+    const brass = this.track(new THREE.MeshStandardMaterial({ color: new THREE.Color(museum ? '#c9a96a' : p.accent).lerp(new THREE.Color('#ffffff'), 0.1), roughness: 0.32, metalness: 0.9 }));
     const body = new THREE.Mesh(this.track(new RoundedBoxGeometry(BODY.w, BODY.h, BODY.d, 6, 0.24)), this.bodyMat);
     body.position.y = BODY.h / 2;
     obj.add(body);
@@ -363,12 +485,25 @@ export class Scene3D implements TwinView {
     );
     plate.position.set(0, (plateTop + plateBot) / 2, FRONT_Z);
     obj.add(plate);
+    // Cadre laiton autour de la façade.
+    const bezel = new THREE.Mesh(this.track(new RoundedBoxGeometry(BODY.w - 0.2, plateTop - plateBot + 0.1, 0.03, 4, 0.13)), brass);
+    bezel.position.set(0, (plateTop + plateBot) / 2, FRONT_Z - 0.004);
+    obj.add(bezel);
+    // Liseré laiton à la base du boîtier.
+    const foot = new THREE.Mesh(this.track(new RoundedBoxGeometry(BODY.w + 0.04, 0.07, BODY.d + 0.04, 3, 0.03)), brass);
+    foot.position.y = 0.035;
+    obj.add(foot);
 
     // LED d'état + halo + lumière colorée.
     this.led = this.track(new THREE.MeshStandardMaterial({ color: 0x111111, emissive: new THREE.Color(p.ok), emissiveIntensity: 2, roughness: 0.3 }));
     const ledMesh = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.12, 32, 16)), this.led);
     ledMesh.position.set(0, BODY.h * (1 - 0.14), FRONT_Z - 0.02);
     obj.add(ledMesh);
+    // Haut-parleur : une bague autour de la LED, d'où partent les ondes sonores de l'alarme.
+    this.speakerMat = this.track(new THREE.MeshStandardMaterial({ color: brass.color, roughness: 0.3, metalness: 0.9, emissive: new THREE.Color(p.crit), emissiveIntensity: 0 }));
+    const speaker = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.19, 0.014, 10, 48)), this.speakerMat);
+    speaker.position.copy(ledMesh.position).setZ(FRONT_Z + 0.004);
+    obj.add(speaker);
     this.glow = new THREE.Sprite(this.track(new THREE.SpriteMaterial({ map: this.softTex, color: new THREE.Color(p.ok), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
     this.glow.position.copy(ledMesh.position).add(new THREE.Vector3(0, 0, 0.12));
     this.glow.scale.setScalar(0.9);
@@ -392,7 +527,7 @@ export class Scene3D implements TwinView {
     // Nom de l'objet et jauge de batterie.
     const name = new THREE.Mesh(
       this.track(new THREE.PlaneGeometry(0.9, 0.14)),
-      this.track(new THREE.MeshBasicMaterial({ map: this.track(textTexture(this.pack.device.id.toUpperCase(), p.ink)), transparent: true, opacity: 0.75 })),
+      this.track(new THREE.MeshBasicMaterial({ map: this.track(textTexture(this.pack.device.id.toUpperCase(), museum ? '#3a332a' : p.ink)), transparent: true, opacity: 0.75 })),
     );
     name.position.set(0, 0.4, FRONT_Z + 0.001);
     obj.add(name);
@@ -617,6 +752,9 @@ export class Scene3D implements TwinView {
     this.updateLed(t, now);
     this.updateBattery(s);
     this.updatePorts(s, sensorLevel, t, dt);
+    this.updateMuseum(s, dt);
+    this.speakerFlash = Math.max(0, this.speakerFlash - dt * 2.2);
+    this.speakerMat.emissiveIntensity = 2.2 * this.speakerFlash;
 
     this.syncEmitters(s.causes);
     this.animateEmitters(t);
@@ -758,7 +896,7 @@ export class Scene3D implements TwinView {
       if (ref.tag.dataset.state !== cls) {
         ref.tag.dataset.state = cls;
         ref.tag.className = `tag3d ${cls}`;
-        ref.note.textContent = st.suspect ? 'SUSPECT ?' : '';
+        ref.note.textContent = st.suspect ? tr('v.suspect') : '';
       }
       const col = new THREE.Color(st.suspect ? p.warn : lvlColor(p, lvl));
       ref.ring.color.copy(col);
@@ -1042,7 +1180,7 @@ export class Scene3D implements TwinView {
       const def = this.pack.causes[id];
       if (!def) continue;
       const used = new Set([...this.emitters.values()].map((e) => e.slot));
-      const slot = Math.max(0, SLOTS.findIndex((_, i) => !used.has(i)));
+      const slot = Math.max(0, this.slots.findIndex((_, i) => !used.has(i)));
       this.emitters.set(id, this.makeEmitter(id, def.icon, def.label, slot));
     }
   }
@@ -1050,7 +1188,7 @@ export class Scene3D implements TwinView {
   private makeEmitter(id: string, icon: string, label: string, slot: number): Emitter {
     const p = this.pal;
     const group = new THREE.Group();
-    group.position.copy(SLOTS[slot]);
+    group.position.copy(this.slots[slot]);
     const accent = new THREE.Color(p.accent);
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.36, 0.14, 40),
@@ -1094,8 +1232,8 @@ export class Scene3D implements TwinView {
     const btn = document.createElement('button');
     btn.className = 'elab3d';
     btn.dataset.target = `cause:${id}`;
-    btn.setAttribute('aria-label', `Retirer la perturbation « ${label} »`);
-    btn.innerHTML = `${esc(label)}<small>retirer</small>`;
+    btn.setAttribute('aria-label', tr('v.remove', { l: label }));
+    btn.innerHTML = `${esc(label)}<small>${esc(tr('v.removeShort'))}</small>`;
     btn.addEventListener('click', () => this.onRemoveCause(id));
     this.overlay.appendChild(btn);
 
@@ -1174,11 +1312,33 @@ export class Scene3D implements TwinView {
     if (lost) {
       const l = document.createElement('div');
       l.className = 'lost3d';
-      l.textContent = 'paquet perdu';
+      l.textContent = tr('v.lost');
       const q = tipW.clone().project(this.camera);
       l.style.transform = `translate(${((q.x + 1) / 2) * this.size.w + 14}px, ${((1 - q.y) / 2) * this.size.h - 26}px)`;
       this.overlay.appendChild(l);
       setTimeout(() => l.remove(), 1500);
+    }
+  }
+
+  // ------------------------------------------------------------ Alarme sonore
+
+  /** L'objet sonne : la bague du haut-parleur s'allume et trois ondes sonores partent de la LED. */
+  beep(level: Level, reduced: boolean) {
+    const color = new THREE.Color(level === 'critical' ? this.pal.crit : this.pal.warn);
+    this.speakerMat.emissive.copy(color);
+    this.speakerFlash = 1;
+    if (reduced) return;
+    const now = performance.now();
+    this.obj.updateMatrixWorld();
+    const src = this.obj.localToWorld(new THREE.Vector3(0, BODY.h * (1 - 0.14), FRONT_Z + 0.05));
+    for (const [i, delay] of [0, 150, 300].entries()) {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(0.2, 0.215, 64),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
+      );
+      mesh.position.copy(src);
+      this.scene.add(mesh);
+      this.waves.push({ mesh, born: now + delay, dur: 900, from: 1, to: 4.2, alpha: 0.85 - i * 0.22, billboard: true });
     }
   }
 
@@ -1225,4 +1385,87 @@ export class Scene3D implements TwinView {
     this.renderer.forceContextLoss();
     this.el.remove();
   }
+}
+
+function createRenderer(): THREE.WebGLRenderer {
+  const tries: THREE.WebGLRendererParameters[] = [
+    { antialias: true, alpha: true, powerPreference: 'low-power' },
+    { antialias: false, alpha: true },
+    { antialias: false, alpha: true, failIfMajorPerformanceCaveat: false, powerPreference: 'default', precision: 'mediump' },
+  ];
+  // Three.js exige WebGL 2 : on le vérifie d'abord, pour donner la raison exacte sans erreurs de Three.js en console.
+  const probe = document.createElement('canvas');
+  const gl = probe.getContext('webgl2');
+  if (!gl) throw new Error(probe.getContext('webgl') ? 'webgl2 indisponible, webgl1 seulement' : 'getContext("webgl2") = null');
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  let last: unknown = null;
+  for (const t of tries) {
+    try {
+      return new THREE.WebGLRenderer(t);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last instanceof Error ? last : new Error('WebGL indisponible');
+}
+
+/** Tirage papier procédural : paysage sépia dans un passe-partout (aucune image à charger). */
+function printTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 290;
+  c.height = 210;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#efe8d8';
+  g.fillRect(0, 0, 290, 210);
+  const x = 28, y = 24, w = 234, h = 140;
+  const sky = g.createLinearGradient(0, y, 0, y + h);
+  sky.addColorStop(0, '#c9b48e');
+  sky.addColorStop(0.6, '#e2cfa6');
+  sky.addColorStop(1, '#a88d62');
+  g.fillStyle = sky;
+  g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255, 244, 214, .85)';
+  g.beginPath();
+  g.arc(x + w * 0.68, y + h * 0.38, 15, 0, Math.PI * 2);
+  g.fill();
+  const hill = (base: number, amp: number, col: string, ph: number) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.moveTo(x, y + h);
+    for (let i = 0; i <= 40; i++) {
+      const u = i / 40;
+      g.lineTo(x + u * w, y + base + amp * Math.sin(u * 5 + ph) + amp * 0.4 * Math.sin(u * 13 + ph));
+    }
+    g.lineTo(x + w, y + h);
+    g.fill();
+  };
+  hill(h * 0.62, 9, '#8f7650', 1);
+  hill(h * 0.78, 7, '#6e5a3c', 2.6);
+  g.strokeStyle = 'rgba(60, 45, 25, .35)';
+  g.lineWidth = 1;
+  g.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+  g.fillStyle = 'rgba(60, 45, 25, .55)';
+  g.font = '9px Georgia, serif';
+  g.fillText(tr('v.print'), x, y + h + 22);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Faisceau de projecteur : dense près de la source, il s'évanouit vers le bas. */
+function beamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, 'rgba(255,255,255,0.05)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.9)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
